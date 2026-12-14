@@ -14,7 +14,7 @@
 
 - **예시 선택**에서 **조건과 충돌 · 30문항**을 골라 **일괄 평가**를 실행합니다. **실패**는 한 구성이라도 틀린 질문을, **결과 차이**는 답·상태·인용 파일이 달라진 질문을 보여줍니다. **새 실패**는 같은 자료와 문항으로 직전 실행에서 통과했던 구성이 실패한 경우입니다. 필터와 질문 검색을 함께 써도 원래 번호를 유지합니다.
 - **프리미엄 요금제 월 요금은?** 이라는 질문에 같은 조건의 두 문서가 다른 금액을 제시하면 답변을 보류합니다. **검색 과정**에서 출처와 후보를 확인하세요. 키와 값이 있는 문서에서는 검색어 일치율 설정이 50% 이상일 때 항목에 없는 조건을 엄격히 확인합니다. 50% 미만은 부분 일치를 허용합니다. 모델명·연도·최대와 최소·측정 단위 등은 별도 확인합니다.
-- 기본 예시에서 **AR-200의 최대 적재 중량과 출하 단가를 각각 kg와 USD로 알려 주세요.** 라고 물으면 두 구절을 따로 인용합니다. 두 항목 중 하나라도 근거가 없으면 답 전체를 보류합니다. **그 모델의 충전 시간은?** 이라고 이어서 물을 때는 이전 질문 연결을 선택하세요. 한 모델이나 분기로 좁힐 수 없는 경우에는 모델명과 분기를 직접 적어 주세요.
+- 기본 예시에서 **AR-200의 최대 적재 중량과 출하 단가를 각각 kg와 USD로 알려 주세요.** 라고 물으면 두 구절을 따로 인용합니다. 두 항목 중 하나라도 근거가 없으면 답 전체를 보류합니다. **2025년 1분기 매출과 순이익률을 각각 알려 주세요.** 에서는 두 항목 모두 같은 분기를 조회합니다. 두 번째 항목에 다른 모델명, 연도, 분기를 쓰면 해당 조건을 우선합니다. **그 모델의 충전 시간은?** 이라고 이어서 물을 때는 이전 질문 연결을 선택하세요. 한 모델이나 분기로 좁힐 수 없는 경우에는 모델명과 분기를 직접 적어 주세요.
 - `make eval EVAL_ARGS="--sample-corpus --min-pass 1"`은 [제품 사양서](../data/sample_corpus/product_spec.md)와 [분기 보고서](../data/sample_corpus/quarterly_report.txt)를 원문 그대로 사용합니다. [기존 4문항](../data/sample_corpus_golden_ko.json)의 세션별 이전 질문만 연결합니다. 정답과 지정 파일은 채점 단계에서만 사용합니다.
 
 ### 실행 모드와 모델 선택
@@ -53,6 +53,8 @@ Applying a preset resets its reader to `extract`. All profiles, including Privat
 ### Review difficult cases
 
 Select **Constraints · 30 cases** and run **Benchmark**. Filter failures, different answers or source files, and newly failing questions. Search within the filtered questions. Original case numbers stay stable. **Trace** shows missing terms, document scope and rejected candidates. Equally specific key/value matches with conflicting values are checked before truncating to top K. This rule does not detect every conflict in prose.
+
+For Korean questions asking for two fields with `각각`, both fields need evidence. A single product code, year or quarter in the first field also applies to the second unless that field supplies its own value for that qualifier.
 
 A minimum coverage of 50% or higher requires all normalized field constraints on key/value lines. Lower thresholds allow partial matches. Identifiers, numeric qualifiers, extrema and supported units are checked separately. A short document heading can qualify a row. An unambiguous reporting year and quarter can supply scope in Korean search. Search uses a small glossary, so review matches where the domain makes similar terms mean different things.
 

@@ -129,6 +129,71 @@ async def test_irrelevant_values_never_become_evidence(text: str, question: str)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("search", ["keyword", "korean"])
+async def test_duration_question_keeps_the_plan_constraint(search: str) -> None:
+    text = "Basic plan retention period: 7 days\nGold plan retention period: 365 days"
+    run = make_case("How long is the basic plan retention period?", text, search=search)
+    row = (await compare(run))["results"][0]["rows"][0]
+    assert row["answer"] == "7 days"
+    check_spans(run, row)
+    missing = make_case("How long is the enterprise plan retention period?", text, search=search)
+    row = (await compare(missing))["results"][0]["rows"][0]
+    assert row["status"] == "insufficient" and row["answer"] == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("search", ["keyword", "korean"])
+@pytest.mark.parametrize(
+    ("period", "expected"),
+    [
+        ("", "512원, 47%"),
+        ("2분기 ", "512원, 50%"),
+        ("2024년 2분기 ", "512원, 15%"),
+        ("2024년 1분기 ", ""),
+    ],
+)
+async def test_paired_fields_share_only_omitted_reporting_periods(
+    search: str, period: str, expected: str
+) -> None:
+    question = f"2025년 1분기 매출과 {period}순이익률을 각각 알려 주세요."
+    run = make_case(
+        question,
+        "2025년 1분기 매출: 512원",
+        "2024년 2분기 순이익률: 15%\n2025년 2분기 순이익률: 50%\n2025년 1분기 순이익률: 47%",
+        search=search,
+        top_k=1,
+    )
+    row = (await compare(run))["results"][0]["rows"][0]
+    assert row["answer"] == expected
+    if expected:
+        check_spans(run, row)
+    else:
+        assert row["status"] == "insufficient" and row["failed_part"] == 2
+
+
+@pytest.mark.asyncio
+async def test_paired_fields_never_mix_periods_when_one_value_is_missing() -> None:
+    run = make_case(
+        "2025년 1분기 매출과 순이익률을 각각 알려 주세요.",
+        "2025년 1분기 매출: 512원",
+        "2024년 1분기 순이익률: 15%",
+    )
+    row = (await compare(run))["results"][0]["rows"][0]
+    assert row["status"] == "insufficient" and row["failed_part"] == 2
+    assert not row["answer"] and not row.get("citations")
+
+
+@pytest.mark.asyncio
+async def test_pair_separator_is_not_a_syllable_in_a_noun() -> None:
+    run = make_case(
+        "사과 단가와 배 단가를 각각 알려 주세요.", "사과 단가: 1,000원 | 배 단가: 2,000원"
+    )
+    row = (await compare(run))["results"][0]["rows"][0]
+    assert row["answer"] == "1,000원, 2,000원"
+    check_spans(run, row)
+
+
+@pytest.mark.asyncio
 async def test_paired_reader_is_all_or_nothing_and_stays_within_one_call() -> None:
     run = make_case(
         "중량과 가격을 각각 알려 주세요.", "중량: 2 kg", "가격: 15 USD", model="ollama/test"

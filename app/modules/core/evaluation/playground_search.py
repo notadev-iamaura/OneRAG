@@ -131,6 +131,7 @@ def _terms(text: str, korean: bool) -> set[str]:
     normalized = re.sub(r"(?:숫자|수치)(?:만|로)\s*(?:적어|표시해|답해)", "", normalized)
     normalized = re.sub(r"(\d{4})년", r"\1 ", normalized)
     normalized = re.sub(r"([1-4])분기", r"q\1 ", normalized)
+    normalized = re.sub(r"\bhow\s+long\b", "", normalized)
     if korean:
         normalized = _COMPOUNDS.sub(r"\1 \2", normalized)
         normalized = re.sub(r"정기\s*(?=검사|점검)", "", normalized)
@@ -138,7 +139,6 @@ def _terms(text: str, korean: bool) -> set[str]:
         normalized = re.sub(r"한\s*(?:대가|번에)", "", normalized)
         normalized = re.sub(r"(?:들|실을|탑재할)\s*수\s*있는", "적재", normalized)
         normalized = re.sub(r"(?<=\s)발표한\s+", "", normalized)
-        normalized = re.sub(r"\bhow long\b", "", normalized)
         normalized = re.sub(r"\b몇\s*대(?:를|가)?\s*", "수량 ", normalized)
         normalized = re.sub(r"출하(?:됐|되었)(?:나요|습니까)", "출하", normalized)
     terms: set[str] = set()
@@ -182,26 +182,44 @@ def resolve_references(question: str, previous: str | None) -> str | None:
     return question
 
 
+def _pair_labels(text: str) -> tuple[str, str] | None:
+    joins = []
+    for match in re.finditer(r"(?<=\S)[과와]\s+|\s+및\s+", text):
+        prev = text[match.start() - 1]
+        particle = match[0][0]
+        if particle in "과와" and "가" <= prev <= "힣":
+            # 과 follows a syllable with a final consonant, 와 an open syllable.
+            # A noun ending in 과 (e.g. 사과) can otherwise create a spurious split.
+            has_final = (ord(prev) - ord("가")) % 28 != 0
+            if has_final != (particle == "과"):
+                continue
+        joins.append(match)
+    if len(joins) != 1:
+        return None
+    join = joins[0]
+    left, right = text[: join.start()].strip(), text[join.end() :].strip()
+    return (left, right) if left and right else None
+
+
 def split_question(question: str) -> tuple[str, ...]:
     """Split a pair only on explicit distributive wording. Never consult reference answers."""
     parts = re.split(r"\s+각각(?:\s+|$)", question.strip(), maxsplit=1)
-    if len(parts) != 2:
-        return (question,)
-    labels = re.split(r"(?:[과와]\s+|\s+및\s+)", parts[0])
-    if len(labels) != 2 or not all(label.strip() for label in labels):
+    if len(parts) != 2 or not (labels := _pair_labels(parts[0])):
         return (question,)
     left, right = labels
 
-    # A shared alphanumeric product identifier scopes both fields. Never copy dates
-    # or reporting periods to the second attribute.
-    def identifiers(label: str) -> list[str]:
-        return [
-            t for t in _WORD.findall(label.casefold()) if _is_id(t) and not _QUARTER.fullmatch(t)
-        ]
-
-    codes = identifiers(left)
-    if len(codes) == 1 and not identifiers(right):
-        right = codes[0] + " " + right
+    # Share unambiguous qualifiers, preserving explicit overrides in the second field.
+    first, second = _terms(left, False), _terms(right, False)
+    shared = []
+    for matches in (
+        lambda t: _is_id(t) and not _QUARTER.fullmatch(t),
+        _YEAR.fullmatch,
+        _QUARTER.fullmatch,
+    ):
+        choices = [t for t in first if matches(t)]
+        if len(choices) == 1 and not any(matches(t) for t in second):
+            shared.append(choices[0])
+    right = " ".join([*shared, right])
     units = re.findall(r"(?<![a-z])(?:kg|usd|cm|mm|km|gb|mb)(?![a-z])|%", parts[1].lower())
     if len(units) == 2:
         left += " " + units[0]
