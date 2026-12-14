@@ -766,22 +766,27 @@ class OpenRouterLLMClient(BaseLLMClient):
 
     # OpenRouter API 기본 URL
     OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+    # 서브클래스에서 재정의 가능한 base_url / API 키 환경변수
+    # (OpenAI 호환 게이트웨이는 base_url만 다름)
+    BASE_URL = OPENROUTER_BASE_URL
+    API_KEY_ENV = "OPENROUTER_API_KEY"
+    GATEWAY_NAME = "OpenRouter"
 
     def __init__(self, config: dict[str, Any]):
         super().__init__(config)
         import httpx
 
-        # OpenRouter API 키 (환경변수 또는 config에서 가져옴)
-        api_key = config.get("api_key") or os.getenv("OPENROUTER_API_KEY")
+        # API 키 (환경변수 또는 config에서 가져옴)
+        api_key = (config.get("api_key") or os.getenv(self.API_KEY_ENV) or "").strip()
         if not api_key:
             raise ValueError(
-                "OpenRouter API 키가 필요합니다. "
-                "환경변수 OPENROUTER_API_KEY를 설정하거나 config에 api_key를 추가하세요."
+                f"{self.GATEWAY_NAME} API 키가 필요합니다. "
+                f"환경변수 {self.API_KEY_ENV}를 설정하거나 config에 api_key를 추가하세요."
             )
 
-        # OpenAI SDK를 OpenRouter base_url로 초기화
+        # OpenAI SDK를 게이트웨이 base_url로 초기화
         self.client = OpenAI(
-            base_url=self.OPENROUTER_BASE_URL,
+            base_url=self.BASE_URL,
             api_key=api_key,
             timeout=self.timeout,
             max_retries=0,  # 재시도 없이 폴백 처리
@@ -793,11 +798,11 @@ class OpenRouterLLMClient(BaseLLMClient):
             default_headers={
                 "HTTP-Referer": config.get("site_url", ""),
                 "X-Title": config.get("app_name", "RAG-Chatbot"),
-            },
+            } if self.GATEWAY_NAME == "OpenRouter" else {},
         )
 
         logger.info(
-            "OpenRouter 클라이언트 생성 완료",
+            f"{self.GATEWAY_NAME} 클라이언트 생성 완료",
             extra={
                 "model": self.model,
                 "timeout_seconds": self.timeout
@@ -806,7 +811,7 @@ class OpenRouterLLMClient(BaseLLMClient):
 
     @observe(
         as_type="generation",
-        name="LLM Generation (OpenRouter)",
+        name="LLM Generation (OpenAI-compatible gateway)",
         capture_input=False,
         capture_output=False,
     )
@@ -822,7 +827,7 @@ class OpenRouterLLMClient(BaseLLMClient):
 
         start_time = time.time()
         logger.info(
-            "OpenRouter API 요청 시작",
+            f"{self.GATEWAY_NAME} API 요청 시작",
             extra={
                 "model": self.model,
                 "prompt_length": len(prompt)
@@ -859,7 +864,7 @@ class OpenRouterLLMClient(BaseLLMClient):
 
             elapsed = time.time() - start_time
             logger.info(
-                "OpenRouter API 응답 성공",
+                f"{self.GATEWAY_NAME} API 응답 성공",
                 extra={
                     "elapsed_seconds": round(elapsed, 1),
                     "model": self.model
@@ -880,7 +885,7 @@ class OpenRouterLLMClient(BaseLLMClient):
         except Exception as e:
             elapsed = time.time() - start_time
             logger.error(
-                "OpenRouter LLM 생성 실패",
+                f"{self.GATEWAY_NAME} LLM 생성 실패",
                 extra={
                     "elapsed_seconds": round(elapsed, 1),
                     "error": str(e),
@@ -892,7 +897,7 @@ class OpenRouterLLMClient(BaseLLMClient):
 
     @observe(
         as_type="generation",
-        name="LLM Generation (OpenRouter, streaming)",
+        name="LLM Generation (OpenAI-compatible gateway, streaming)",
         capture_input=False,
         capture_output=False,
     )
@@ -961,11 +966,34 @@ class OpenRouterLLMClient(BaseLLMClient):
 
         except Exception as e:
             logger.error(
-                "OpenRouter LLM 스트리밍 실패",
+                f"{self.GATEWAY_NAME} LLM 스트리밍 실패",
                 extra={"error": str(e), "error_type": type(e).__name__},
                 exc_info=True,
             )
             raise
+
+
+class RequestyLLMClient(OpenRouterLLMClient):
+    """
+    Requesty 통합 클라이언트
+
+    Requesty(https://requesty.ai)는 수백 개의 AI 모델을 단일 OpenAI 호환 API로
+    제공하는 통합 게이트웨이입니다. 캐싱, 폴백, 비용 최적화를 지원합니다.
+    OpenRouter와 동일하게 OpenAI SDK와 호환되며 base_url만 다릅니다.
+
+    지원 모델 예시 (provider/model 형식):
+    - openai/gpt-4o-mini, openai/gpt-4o
+    - anthropic/claude-sonnet-5
+    - google/gemini-2.5-flash
+    - deepseek/deepseek-chat
+
+    참고: https://docs.requesty.ai
+    """
+
+    # Requesty API 기본 URL (OpenAI 호환)
+    BASE_URL = "https://router.requesty.ai/v1"
+    API_KEY_ENV = "REQUESTY_API_KEY"
+    GATEWAY_NAME = "Requesty"
 
 
 class OllamaLLMClient(BaseLLMClient):
@@ -1449,6 +1477,7 @@ class LLMClientFactory:
         "openai": OpenAILLMClient,
         "anthropic": AnthropicLLMClient,
         "openrouter": OpenRouterLLMClient,  # OpenRouter 통합 게이트웨이
+        "requesty": RequestyLLMClient,  # Requesty 통합 게이트웨이 (OpenAI 호환)
         "ollama": OllamaLLMClient,  # Ollama 로컬 LLM
         "vertex": VertexLLMClient,  # Vertex AI Gemini (ADC 인증, api_key 불필요)
     }
@@ -1459,6 +1488,7 @@ class LLMClientFactory:
         "openai": "OPENAI_API_KEY",
         "anthropic": "ANTHROPIC_API_KEY",
         "openrouter": "OPENROUTER_API_KEY",  # OpenRouter API 키
+        "requesty": "REQUESTY_API_KEY",  # Requesty API 키
         "ollama": "OLLAMA_BASE_URL",  # Ollama 서버 URL (API 키 불필요)
     }
 
@@ -1502,6 +1532,11 @@ class LLMClientFactory:
                         api_key = os.getenv(env_var)
                         if api_key:
                             provider_config["api_key"] = api_key
+
+                if provider_name == "requesty" and not (
+                    provider_config.get("api_key") or os.getenv("REQUESTY_API_KEY", "")
+                ).strip():
+                    continue
 
                 # 클라이언트 인스턴스 생성
                 self._clients[provider_name] = client_class(provider_config)
@@ -1551,7 +1586,7 @@ class LLMClientFactory:
     def get_client(
         self,
         provider: Literal[
-            "google", "openai", "anthropic", "openrouter", "ollama", "vertex"
+            "google", "openai", "anthropic", "openrouter", "requesty", "ollama", "vertex"
         ]
         | None = None,
     ) -> BaseLLMClient:

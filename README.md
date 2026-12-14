@@ -155,6 +155,9 @@ print(response.choices[0].message.content)
 | `provider` | `gemini`, `ollama`, `claude` | 기본 모델 사용 |
 | `provider/model` | `ollama/qwen2.5:3b` | 특정 모델 지정 |
 | `openrouter/vendor/model` | `openrouter/google/gemini-2.0-flash` | OpenRouter 경유 |
+| `requesty/vendor/model` | `requesty/openai/gpt-4o-mini` | Requesty 경유 |
+
+Requesty를 쓰려면 서버에 `REQUESTY_API_KEY`를 설정하고 다시 시작하세요. 초기화에 성공하면 `/v1/models`에 표시됩니다. `requesty`만 지정하면 `openai/gpt-4o-mini`를 사용합니다. 선택한 요청의 프롬프트와 검색 문맥이 Requesty로 전송됩니다. 기본 모델과 자동 폴백은 그대로 유지됩니다.
 
 LangChain, Cursor, Open WebUI 등 OpenAI SDK를 사용하는 모든 도구와 바로 연결됩니다.
 

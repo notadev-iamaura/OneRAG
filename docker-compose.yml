@@ -64,6 +64,7 @@ services:
       RETRIEVAL_STARTUP_POLICY: "${RETRIEVAL_STARTUP_POLICY:-degraded}"
       # 기본은 가벼운 원격 임베딩 provider. 로컬 임베딩은 INSTALL_LOCAL_EMBEDDING_DEPS=true와 함께 opt-in.
       EMBEDDINGS_PROVIDER: "${EMBEDDINGS_PROVIDER:-openrouter}"
+      REQUESTY_API_KEY: "${REQUESTY_API_KEY:-}"
       # LLM 설정 (Quickstart용 - Google Gemini 무료 티어)
       LLM_PROVIDER: "${LLM_PROVIDER:-google}"
       LLM_MODEL: "${LLM_MODEL:-gemini-2.0-flash}"

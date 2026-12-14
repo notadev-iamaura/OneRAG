@@ -60,6 +60,7 @@ services:
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      REQUESTY_API_KEY: "${REQUESTY_API_KEY:-}"
       START_BATCH_CRAWLER: "${START_BATCH_CRAWLER:-false}"
     depends_on:
       weaviate:

@@ -423,6 +423,17 @@ async def _rag_search(
         return []
 
 
+def _requesty_available() -> bool:
+    """전용 클라이언트 초기화에 성공한 경우에만 Requesty를 노출한다."""
+    factory = _modules.get("llm_factory")
+    if factory is None:
+        return False
+    try:
+        return factory.get_client("requesty") is not None
+    except ValueError:
+        return False
+
+
 @router.post("/chat/completions")
 async def chat_completions(request: Request, req: OpenAICompletionRequest) -> Any:
     """
@@ -437,6 +448,8 @@ async def chat_completions(request: Request, req: OpenAICompletionRequest) -> An
     # 1. 모델 파싱
     try:
         provider, sub_model = parse_model(req.model)
+        if provider == "requesty" and not _requesty_available():
+            raise ValueError("Requesty is not configured")
         model_config = resolve_model_config(provider, sub_model)
     except ValueError as e:
         raise HTTPException(
@@ -639,6 +652,8 @@ async def _stream_completion(
 async def list_models() -> dict[str, Any]:
     """사용 가능한 모델 목록 (OpenAI 형식)"""
     models = list_available_models()
+    if not _requesty_available():
+        models = [m for m in models if m["id"].partition("/")[0] != "requesty"]
     return OpenAIModelList(
         data=[
             OpenAIModelInfo(id=m["id"], owned_by="onerag")
