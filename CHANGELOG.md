@@ -108,6 +108,8 @@
 - 0% 커버리지 모듈 5개에 단위 테스트 56개 추가 (Phase 1)
 
 ### 변경됨
+- Weaviate 기본 이미지를 1.27.8에서 1.41.3으로 올렸습니다. 기존 볼륨은 자동으로 열지 않습니다.
+  배포 전에 [기존 볼륨 이전 및 복구 절차](docs/weaviate-upgrade.md)를 확인하세요.
 - Quickstart/easy-start 샘플 데이터 로더가 기본적으로 기존 컬렉션을 삭제하지 않도록 변경
 - CI가 backend coverage artifact, frontend warning-gated build/test, runtime smoke를 모두 검증하도록 최신화
 - `GenerationConfig` max_tokens 범위 통일 (100-32000 -> 1-128000)

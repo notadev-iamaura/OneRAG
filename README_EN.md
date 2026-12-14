@@ -84,6 +84,8 @@ ollama pull llama3.2 && make easy-start
 
 ### Option A: Full API Server (Docker)
 
+**Existing Weaviate users should read the [volume migration guide](docs/weaviate-upgrade.md) before startup.** Compose blocks unverified, nonempty data volumes before starting Weaviate 1.41.3.
+
 ```bash
 git clone https://github.com/notadev-iamaura/OneRAG.git
 cd OneRAG && uv sync
