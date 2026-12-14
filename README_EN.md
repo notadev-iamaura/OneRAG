@@ -43,7 +43,7 @@ An exact match proves that the quoted text occurs in the document. Review whethe
 
 **Try the harder cases.** Select **Constraints · 30 cases** and filter questions where results differ. Run `make eval EVAL_ARGS="--sample-corpus"` to test multiple citations and a follow-up on the original product specification and quarterly report.
 
-[Evaluation guide](docs/playground.md) · [Sample dataset](frontend/src/playground/sample.json) · [Public QA results and limitations](docs/release-readiness/rag-quality-results.md) · [Contributing](CONTRIBUTING.md)
+[Evaluation guide](docs/playground.md) · [Sample dataset](frontend/src/playground/sample.json) · [Chat API evaluation on 116 held-out questions](docs/release-readiness/rag-chat-results.md) · [Earlier public QA results](docs/release-readiness/rag-quality-results.md) · [Contributing](CONTRIBUTING.md)
 
 ### Architecture at a Glance
 

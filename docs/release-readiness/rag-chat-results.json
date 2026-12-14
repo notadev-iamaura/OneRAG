@@ -1,0 +1,627 @@
+{
+  "revision": "87d4af5a827b7cc596edb470bebff48f57dd7659",
+  "environment": {
+    "python": "3.11.7",
+    "torch": "2.9.1",
+    "transformers": "4.57.5",
+    "pyarrow": "22.0.0",
+    "device": "mps"
+  },
+  "scope": "In-process /chat, document agent with Korean QA encoders. See rag-chat-protocol.md.",
+  "held_out": {
+    "klue": {
+      "counts": {
+        "corpus": 512,
+        "labels": 80,
+        "questions": 80
+      },
+      "ranking_sha256": "94a40ac4866a370d9b442ee7fdafcbe4702fb36ead2fd03ce8d01d83141f7f7b",
+      "changes": {
+        "answerable": {
+          "gained": 1,
+          "lost": 1
+        },
+        "unanswerable": {
+          "gained": 5,
+          "lost": 0
+        }
+      },
+      "no_retrieval": 1,
+      "receipt_sha256": "49e18378815e76bbc530aded364175cecc4e94f386663dc25331a4e7d8b60d77",
+      "top_k": 1,
+      "policies": [
+        "original",
+        "checked_korean_span"
+      ],
+      "benchmark_sha256": "fa6ef0d77fd91467db10576d95425e5fd1a9a7f9eeb98595c9674f84e0405952",
+      "lock_sha256": "89dec8059884b2377b4e3698e0b564af8482fbc36a9bc96fe76e3fce5482f50a",
+      "panel_sha256": "dc01da3a4725c9d99e7cdec4129a77492bebd88178d6f93513493715bcbe747d",
+      "weights_sha256": {
+        "reader": "b55bdfc6c8ccc6a11aa3b8971474ba9b69ade8fbbf5f466808de1a7d8b3b1d2e",
+        "verifier": "7b6ac5dbac2c1bad001f730b019d0e416ffdeb9e487a996fb36440323b605655"
+      },
+      "retrieval": {
+        "original": {
+          "reader_abstained": 3,
+          "outside_reader": 4,
+          "negative_abstained": 31,
+          "reader_answered": 30,
+          "negative_answered": 8,
+          "not_retrieved": 2,
+          "reader_error": 1,
+          "negative_error": 1
+        },
+        "checked_korean_span": {
+          "reader_abstained": 5,
+          "outside_reader": 4,
+          "negative_abstained": 36,
+          "reader_answered": 28,
+          "not_retrieved": 2,
+          "reader_error": 1,
+          "negative_answered": 3,
+          "negative_error": 1
+        }
+      },
+      "baseline": {
+        "answerable": {
+          "correct": 23,
+          "n": 40,
+          "percent": 57.49999999999999,
+          "wilson95_percent": [
+            42.19506854199147,
+            71.49060744004929
+          ]
+        },
+        "unanswerable": {
+          "correct": 31,
+          "n": 40,
+          "percent": 77.5,
+          "wilson95_percent": [
+            62.49690325769044,
+            87.68390867645905
+          ]
+        },
+        "statuses": {
+          "abstained": 34,
+          "answered": 44,
+          "error": 2
+        },
+        "both_at_least_80": false,
+        "answerable_reference_retrieved": {
+          "correct": 33,
+          "n": 40,
+          "percent": 82.5,
+          "wilson95_percent": [
+            68.05000966821272,
+            91.25458625396392
+          ]
+        },
+        "answered_precision": {
+          "correct": 23,
+          "n": 44,
+          "percent": 52.27272727272727,
+          "wilson95_percent": [
+            37.935465560622006,
+            66.24500896774855
+          ]
+        },
+        "audit": {
+          "decisions": {
+            "false_abstention": 3,
+            "different_provenance": 6,
+            "abstain": 31,
+            "correct": 23,
+            "unsupported": 8,
+            "wrong_occurrence": 2,
+            "different_text": 5,
+            "pos_ValueError": 1,
+            "neg_no_retrieval": 1
+          },
+          "raw_sha256": "c3e9669cab6f5ddc28100fc8ea331226839b10f21c58e36a37c8174608de4cd0",
+          "median_ms": 2061.1,
+          "p95_ms": 3709.11
+        }
+      },
+      "candidate": {
+        "answerable": {
+          "correct": 23,
+          "n": 40,
+          "percent": 57.49999999999999,
+          "wilson95_percent": [
+            42.19506854199147,
+            71.49060744004929
+          ]
+        },
+        "unanswerable": {
+          "correct": 36,
+          "n": 40,
+          "percent": 90.0,
+          "wilson95_percent": [
+            76.94822477247816,
+            96.04204713173927
+          ]
+        },
+        "statuses": {
+          "abstained": 45,
+          "answered": 33,
+          "error": 2
+        },
+        "both_at_least_80": false,
+        "answerable_reference_retrieved": {
+          "correct": 33,
+          "n": 40,
+          "percent": 82.5,
+          "wilson95_percent": [
+            68.05000966821272,
+            91.25458625396392
+          ]
+        },
+        "answered_precision": {
+          "correct": 23,
+          "n": 33,
+          "percent": 69.6969696969697,
+          "wilson95_percent": [
+            52.66186485419991,
+            82.62446857594612
+          ]
+        },
+        "audit": {
+          "decisions": {
+            "false_abstention": 9,
+            "abstain": 36,
+            "correct": 23,
+            "different_provenance": 2,
+            "different_text": 4,
+            "pos_ValueError": 1,
+            "unsupported": 3,
+            "neg_no_retrieval": 1,
+            "wrong_occurrence": 1
+          },
+          "raw_sha256": "fab4c7f63a3c9a4d1eb59e1c2c4258f9b6f71a30915cb24076614de2993362f3",
+          "median_ms": 1471.6,
+          "p95_ms": 2565.34
+        }
+      }
+    },
+    "tydi": {
+      "counts": {
+        "corpus": 2891,
+        "labels": 36,
+        "questions": 36
+      },
+      "ranking_sha256": "d6c29d2445cc8b86ee14c5c24c1ead9ad970c13dc983ad07eef3ab88c13e97ac",
+      "changes": {
+        "answerable": {
+          "gained": 0,
+          "lost": 0
+        },
+        "unanswerable": {
+          "gained": 4,
+          "lost": 0
+        }
+      },
+      "no_retrieval": 0,
+      "receipt_sha256": "f90aa6b4a53baa5b12a4d958147933ae18b83a6f460590926ec9e0d3e5bf7597",
+      "top_k": 3,
+      "policies": [
+        "original",
+        "checked_korean_span"
+      ],
+      "benchmark_sha256": "fa6ef0d77fd91467db10576d95425e5fd1a9a7f9eeb98595c9674f84e0405952",
+      "lock_sha256": "89dec8059884b2377b4e3698e0b564af8482fbc36a9bc96fe76e3fce5482f50a",
+      "panel_sha256": "2e600f8dd468b10138ff195d7a6b25a11cb5ef97eb9048824122c3ec6bbb0bab",
+      "weights_sha256": {
+        "embedding": "1a55775f53449dac10a2bcbc312469fac40b96d53198c407081a831f81c98477",
+        "reader": "b55bdfc6c8ccc6a11aa3b8971474ba9b69ade8fbbf5f466808de1a7d8b3b1d2e",
+        "verifier": "7b6ac5dbac2c1bad001f730b019d0e416ffdeb9e487a996fb36440323b605655"
+      },
+      "retrieval": {
+        "original": {
+          "negative_answered": 9,
+          "negative_abstained": 9,
+          "reader_answered": 13,
+          "reader_abstained": 2,
+          "outside_reader": 1,
+          "not_retrieved": 2
+        },
+        "checked_korean_span": {
+          "negative_answered": 5,
+          "negative_abstained": 13,
+          "reader_answered": 13,
+          "reader_abstained": 2,
+          "outside_reader": 1,
+          "not_retrieved": 2
+        }
+      },
+      "baseline": {
+        "answerable": {
+          "correct": 11,
+          "n": 18,
+          "percent": 61.111111111111114,
+          "wilson95_percent": [
+            38.61904160223847,
+            79.69475342783599
+          ]
+        },
+        "unanswerable": {
+          "correct": 9,
+          "n": 18,
+          "percent": 50.0,
+          "wilson95_percent": [
+            29.03102150517045,
+            70.96897849482954
+          ]
+        },
+        "statuses": {
+          "abstained": 13,
+          "answered": 23
+        },
+        "both_at_least_80": false,
+        "answerable_reference_retrieved": {
+          "correct": 15,
+          "n": 18,
+          "percent": 83.33333333333334,
+          "wilson95_percent": [
+            60.777961896084975,
+            94.1634231941384
+          ]
+        },
+        "answered_precision": {
+          "correct": 11,
+          "n": 23,
+          "percent": 47.82608695652174,
+          "wilson95_percent": [
+            29.237157416647086,
+            67.03726266357214
+          ]
+        },
+        "audit": {
+          "decisions": {
+            "unsupported": 9,
+            "abstain": 9,
+            "different_provenance": 2,
+            "correct": 11,
+            "false_abstention": 4,
+            "different_text": 1
+          },
+          "raw_sha256": "0a7fe815358ef37164095a9ae8128d9c4b303177ee5d814f3cfc323ab38fc0a9",
+          "median_ms": 2602.0,
+          "p95_ms": 4856.56
+        }
+      },
+      "candidate": {
+        "answerable": {
+          "correct": 11,
+          "n": 18,
+          "percent": 61.111111111111114,
+          "wilson95_percent": [
+            38.61904160223847,
+            79.69475342783599
+          ]
+        },
+        "unanswerable": {
+          "correct": 13,
+          "n": 18,
+          "percent": 72.22222222222221,
+          "wilson95_percent": [
+            49.127343439703175,
+            87.50024662044574
+          ]
+        },
+        "statuses": {
+          "abstained": 17,
+          "answered": 19
+        },
+        "both_at_least_80": false,
+        "answerable_reference_retrieved": {
+          "correct": 15,
+          "n": 18,
+          "percent": 83.33333333333334,
+          "wilson95_percent": [
+            60.777961896084975,
+            94.1634231941384
+          ]
+        },
+        "answered_precision": {
+          "correct": 11,
+          "n": 19,
+          "percent": 57.89473684210527,
+          "wilson95_percent": [
+            36.27590353425557,
+            76.85810871754536
+          ]
+        },
+        "audit": {
+          "decisions": {
+            "unsupported": 5,
+            "abstain": 13,
+            "different_provenance": 2,
+            "correct": 11,
+            "false_abstention": 4,
+            "different_text": 1
+          },
+          "raw_sha256": "abbd5176825509104835373a749fb6c971d04777b333040c752cf44fe84be6cb",
+          "median_ms": 2893.6,
+          "p95_ms": 7337.63
+        }
+      }
+    }
+  },
+  "development": {
+    "klue": {
+      "counts": {
+        "corpus": 512,
+        "labels": 80,
+        "questions": 80
+      },
+      "ranking_sha256": "90e337f323571955a952d7c5abcf1fc3ed274d4349d4b916e1106d71077a3758",
+      "changes": {
+        "answerable": {
+          "gained": 1,
+          "lost": 0
+        },
+        "unanswerable": {
+          "gained": 5,
+          "lost": 0
+        }
+      },
+      "no_retrieval": 3,
+      "receipt_sha256": "baeb626b7e081346e32d71213f1c9d7f7ee81bbb9e0a3ef697d8cfd5dff7dd11",
+      "baseline": {
+        "answerable": {
+          "correct": 21,
+          "n": 40,
+          "percent": 52.5,
+          "wilson95_percent": [
+            37.497362106692854,
+            67.06452988732075
+          ]
+        },
+        "unanswerable": {
+          "correct": 28,
+          "n": 40,
+          "percent": 70.0,
+          "wilson95_percent": [
+            54.569981181855496,
+            81.92515477025322
+          ]
+        },
+        "statuses": {
+          "abstained": 33,
+          "answered": 44,
+          "error": 3
+        },
+        "both_at_least_80": false,
+        "answerable_reference_retrieved": {
+          "correct": 36,
+          "n": 40,
+          "percent": 90.0,
+          "wilson95_percent": [
+            76.94822477247816,
+            96.04204713173927
+          ]
+        },
+        "answered_precision": {
+          "correct": 21,
+          "n": 44,
+          "percent": 47.72727272727273,
+          "wilson95_percent": [
+            33.754991032251446,
+            62.064534439377994
+          ]
+        },
+        "audit": {
+          "decisions": {
+            "abstain": 28,
+            "neg_no_retrieval": 2,
+            "correct": 21,
+            "unsupported": 10,
+            "pos_no_retrieval": 1,
+            "different_text": 10,
+            "wrong_occurrence": 2,
+            "false_abstention": 5,
+            "different_provenance": 1
+          },
+          "raw_sha256": "3d1e85f3ef7716c706bc6a1b9945ad731d2472a28e3c6b29c79cc989a4b4e44b",
+          "median_ms": 1446.0,
+          "p95_ms": 2432.08
+        }
+      },
+      "candidate": {
+        "answerable": {
+          "correct": 22,
+          "n": 40,
+          "percent": 55.00000000000001,
+          "wilson95_percent": [
+            39.829091798932446,
+            69.29469218909473
+          ]
+        },
+        "unanswerable": {
+          "correct": 33,
+          "n": 40,
+          "percent": 82.5,
+          "wilson95_percent": [
+            68.05000966821272,
+            91.25458625396392
+          ]
+        },
+        "statuses": {
+          "abstained": 41,
+          "answered": 36,
+          "error": 3
+        },
+        "both_at_least_80": false,
+        "answerable_reference_retrieved": {
+          "correct": 36,
+          "n": 40,
+          "percent": 90.0,
+          "wilson95_percent": [
+            76.94822477247816,
+            96.04204713173927
+          ]
+        },
+        "answered_precision": {
+          "correct": 22,
+          "n": 36,
+          "percent": 61.111111111111114,
+          "wilson95_percent": [
+            44.86445909660558,
+            75.21512693462867
+          ]
+        },
+        "audit": {
+          "decisions": {
+            "abstain": 33,
+            "neg_no_retrieval": 2,
+            "correct": 22,
+            "unsupported": 5,
+            "pos_no_retrieval": 1,
+            "different_text": 7,
+            "wrong_occurrence": 2,
+            "false_abstention": 8
+          },
+          "raw_sha256": "7ce20da8a8d4f2460d5900f2ee9346eb22f5fa626c1f5efd5ede0424cd142966",
+          "median_ms": 1954.3,
+          "p95_ms": 3287.16
+        }
+      }
+    },
+    "tydi": {
+      "counts": {
+        "corpus": 2125,
+        "labels": 32,
+        "questions": 32
+      },
+      "ranking_sha256": "3cdad97b713ca0b14b98c6c74c7eb878fddf00db2e24b9de21b99f6acac01f65",
+      "changes": {
+        "answerable": {
+          "gained": 0,
+          "lost": 0
+        },
+        "unanswerable": {
+          "gained": 7,
+          "lost": 0
+        }
+      },
+      "no_retrieval": 0,
+      "receipt_sha256": "c7125a32e8746bdb0cd6d8e93e155677983b99d2a013b26c5529a22f2335cd96",
+      "baseline": {
+        "answerable": {
+          "correct": 6,
+          "n": 16,
+          "percent": 37.5,
+          "wilson95_percent": [
+            18.481232558864004,
+            61.3589594544967
+          ]
+        },
+        "unanswerable": {
+          "correct": 8,
+          "n": 16,
+          "percent": 50.0,
+          "wilson95_percent": [
+            27.999563610326504,
+            72.0004363896735
+          ]
+        },
+        "statuses": {
+          "abstained": 10,
+          "answered": 21,
+          "error": 1
+        },
+        "both_at_least_80": false,
+        "answerable_reference_retrieved": {
+          "correct": 11,
+          "n": 16,
+          "percent": 68.75,
+          "wilson95_percent": [
+            44.4043558347413,
+            85.83535614521766
+          ]
+        },
+        "answered_precision": {
+          "correct": 6,
+          "n": 21,
+          "percent": 28.57142857142857,
+          "wilson95_percent": [
+            13.81386295212241,
+            49.956380716085
+          ]
+        },
+        "audit": {
+          "decisions": {
+            "unsupported": 8,
+            "abstain": 8,
+            "different_text": 4,
+            "correct": 6,
+            "different_provenance": 3,
+            "false_abstention": 2,
+            "pos_ValueError": 1
+          },
+          "raw_sha256": "2278556d73a44f187eef3916edb175bd2ca867ebdbc6cc84e9880d39909e0cee",
+          "median_ms": 922.7,
+          "p95_ms": 1549.1
+        }
+      },
+      "candidate": {
+        "answerable": {
+          "correct": 6,
+          "n": 16,
+          "percent": 37.5,
+          "wilson95_percent": [
+            18.481232558864004,
+            61.3589594544967
+          ]
+        },
+        "unanswerable": {
+          "correct": 15,
+          "n": 16,
+          "percent": 93.75,
+          "wilson95_percent": [
+            71.67126242970187,
+            98.88806552353572
+          ]
+        },
+        "statuses": {
+          "abstained": 17,
+          "answered": 14,
+          "error": 1
+        },
+        "both_at_least_80": false,
+        "answerable_reference_retrieved": {
+          "correct": 11,
+          "n": 16,
+          "percent": 68.75,
+          "wilson95_percent": [
+            44.4043558347413,
+            85.83535614521766
+          ]
+        },
+        "answered_precision": {
+          "correct": 6,
+          "n": 14,
+          "percent": 42.857142857142854,
+          "wilson95_percent": [
+            21.380798904474545,
+            67.40935542034867
+          ]
+        },
+        "audit": {
+          "decisions": {
+            "abstain": 15,
+            "different_text": 4,
+            "unsupported": 1,
+            "correct": 6,
+            "different_provenance": 3,
+            "false_abstention": 2,
+            "pos_ValueError": 1
+          },
+          "raw_sha256": "edc66845751c3875d8f01e56c3ea32c0a0bf6184ecde79de3b7cc8fe7dbcd68d",
+          "median_ms": 1774.0,
+          "p95_ms": 2830.14
+        }
+      }
+    }
+  }
+}

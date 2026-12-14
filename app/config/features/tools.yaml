@@ -115,6 +115,8 @@ mcp: &mcp_section
     # 단답형 문서 QA 전용 옵션. 사용 시 require_evidence_quotes를 함께 켠다.
     # 예: {implementation: ko_encoder, model_dir: /models/ko-reader, device: cpu, top_k: 3}
     # ko_multi_passage는 상위 8개 문단, 로컬 독해·근거 모델과 해당 독해기의 보정 임계값을 사용한다.
+    # ko_encoder와 로컬 근거 모델에 evidence_policy: checked_korean_span을 선택할 수 있다.
+    # 설정 예시와 보류율·정답률 측정 결과는 docs/release-readiness/rag-chat-results.md 참고.
     extractive_reader: null
     # 인용문에서 확인되지 않은 한국어 질문 조건을 로컬 또는 설정된 모델로 한 번 더 판정한다.
     verify_question_conditions: false
