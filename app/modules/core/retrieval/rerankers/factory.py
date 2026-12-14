@@ -22,12 +22,19 @@ approach별 설명:
 """
 
 import os
+from collections.abc import Mapping
 from typing import Any
 
 from .....lib.logger import get_logger
 from ..interfaces import IReranker
+from .mode import (
+    RerankerModeConfigError,
+    _require_typesafe_key,
+    resolve_rerank_mode,
+)
 
 logger = get_logger(__name__)
+_mode_warnings_logged: set[str] = set()
 
 
 # ========================================
@@ -50,6 +57,10 @@ APPROACH_REGISTRY: dict[str, dict[str, Any]] = {
     "local": {
         "description": "로컬 모델 리랭커 (API 키 불필요, sentence-transformers / BGE 다국어)",
         "providers": ["sentence-transformers", "bge"],
+    },
+    "decision": {
+        "description": "TypeSafe Jev relevance decision filter (deprecated: RERANK_MODE=jev)",
+        "providers": ["typesafe"],
     },
 }
 
@@ -147,6 +158,25 @@ PROVIDER_REGISTRY: dict[str, dict[str, Any]] = {
             "device": None,
         },
     },
+    "typesafe": {
+        "class": "JevDecisionReranker",
+        "api_key_env": "TYPESAFE_API_KEY",
+        "default_config": {
+            "model": "jev-1.13.0",
+            "endpoint": "https://api.typesafe.ai/v1/systemone",
+            "mode": "enforce",
+            "question_type": "noul",
+            "min_relevance": 0.5,
+            "min_keep": 1,
+            "max_documents": 20,
+            "max_passage_chars": 2000,
+            "timeout": 3.0,
+            "deadline_seconds": 5.0,
+            "concurrency": 4,
+            "circuit_failure_threshold": 5,
+            "circuit_cooldown_seconds": 30.0,
+        },
+    },
 }
 
 
@@ -164,7 +194,7 @@ class RerankerFactoryV2:
     """
 
     @staticmethod
-    def create(config: dict[str, Any]) -> IReranker:
+    def create(config: dict[str, Any], env: Mapping[str, str] | None = None) -> IReranker | None:
         """
         설정 기반 리랭커 인스턴스 생성
 
@@ -178,8 +208,33 @@ class RerankerFactoryV2:
             ValueError: 유효하지 않은 approach-provider 조합 또는 API 키 누락
         """
         reranking_config = config.get("reranking", {})
-        approach = reranking_config.get("approach", "cross-encoder")
-        provider = reranking_config.get("provider", "jina")
+        env = os.environ if env is None else env
+        resolved = resolve_rerank_mode(reranking_config, env)
+        for warning in resolved.warnings:
+            if warning not in _mode_warnings_logged:
+                logger.warning(warning)
+                _mode_warnings_logged.add(warning)
+        details: dict[str, Any] = {
+            "effective": resolved.effective, "source": resolved.source, "pid": os.getpid(),
+        }
+        if resolved.effective == "disabled":
+            logger.info("reranker_mode_resolved", extra={**details, "reranker_class": None})
+            return None
+        if resolved.effective == "jev":
+            reranker = RerankerFactoryV2._create_jev_reranker(reranking_config, env)
+            options = {**PROVIDER_REGISTRY["typesafe"]["default_config"],
+                       **(reranking_config.get("typesafe") or {})}
+            details.update({key: options[key] for key in (
+                "model", "min_keep", "max_documents", "deadline_seconds", "circuit_failure_threshold",
+            )})
+            logger.info("reranker_mode_resolved", extra={
+                **details, "reranker_class": type(reranker).__name__,
+            })
+            return reranker
+        approach, provider = resolved.legacy_approach, resolved.legacy_provider
+        if approach == "decision":
+            raise RerankerModeConfigError("Unresolved decision approach in legacy mode")
+        assert approach is not None and provider is not None
 
         logger.info(f"🔄 RerankerFactoryV2: approach={approach}, provider={provider}")
 
@@ -207,25 +262,54 @@ class RerankerFactoryV2:
 
         # 리랭커 생성
         if approach == "llm":
-            return RerankerFactoryV2._create_llm_reranker(provider, reranking_config)
+            reranker = RerankerFactoryV2._create_llm_reranker(provider, reranking_config, env)
         elif approach == "cross-encoder":
-            return RerankerFactoryV2._create_cross_encoder_reranker(
-                provider, reranking_config
+            reranker = RerankerFactoryV2._create_cross_encoder_reranker(
+                provider, reranking_config, env
             )
         elif approach == "late-interaction":
-            return RerankerFactoryV2._create_late_interaction_reranker(
-                provider, reranking_config
+            reranker = RerankerFactoryV2._create_late_interaction_reranker(
+                provider, reranking_config, env
             )
         elif approach == "local":
-            return RerankerFactoryV2._create_local_reranker(provider, reranking_config)
+            reranker = RerankerFactoryV2._create_local_reranker(provider, reranking_config)
         else:
             raise ValueError(f"알 수 없는 approach: {approach}")
+        provider_config = reranking_config.get(provider) or {}
+        defaults = PROVIDER_REGISTRY[provider]["default_config"]
+        if approach == "late-interaction":
+            defaults = PROVIDER_REGISTRY[provider].get("default_config_colbert", defaults)
+        if approach == "local" and provider == "sentence-transformers":
+            provider_config = reranking_config.get(provider, reranking_config.get("local", {}))
+        logger.info("reranker_mode_resolved", extra={
+            **details, "reranker_class": type(reranker).__name__,
+            "approach": approach, "provider": provider,
+            "model": provider_config.get("model", defaults.get("model")),
+        })
+        return reranker
 
     @staticmethod
-    def _create_llm_reranker(provider: str, config: dict[str, Any]) -> IReranker:
+    def _create_jev_reranker(config: dict[str, Any], env: Mapping[str, str]) -> IReranker:
+        """Create only an enforcing Jev filter; invalid configuration is fatal."""
+        api_key = _require_typesafe_key(env)
+        from .jev_decision_reranker import JevDecisionReranker
+
+        defaults = PROVIDER_REGISTRY["typesafe"]["default_config"]
+        options = {**defaults, **(config.get("typesafe") or {})}
+        options.pop("mode", None)
+        options.pop("shadow_background", None)
+        try:
+            return JevDecisionReranker(api_key=api_key, mode="enforce", **options)
+        except ValueError as exc:
+            raise RerankerModeConfigError("Invalid Jev reranker configuration") from exc
+
+    @staticmethod
+    def _create_llm_reranker(
+        provider: str, config: dict[str, Any], env: Mapping[str, str] | None = None,
+    ) -> IReranker:
         """LLM approach 리랭커 생성"""
         provider_info = PROVIDER_REGISTRY[provider]
-        api_key = os.getenv(provider_info["api_key_env"])
+        api_key = (os.environ if env is None else env).get(provider_info["api_key_env"])
 
         if not api_key:
             raise ValueError(
@@ -291,13 +375,13 @@ class RerankerFactoryV2:
 
     @staticmethod
     def _create_cross_encoder_reranker(
-        provider: str, config: dict[str, Any]
+        provider: str, config: dict[str, Any], env: Mapping[str, str] | None = None,
     ) -> IReranker:
         """Cross-encoder approach 리랭커 생성"""
         provider_info = PROVIDER_REGISTRY[provider]
         # api_key_env가 None인 provider(vertex 등)는 ADC 인증이라 API 키를 강제하지 않는다.
         api_key_env = provider_info["api_key_env"]
-        api_key = os.getenv(api_key_env) if api_key_env else None
+        api_key = (os.environ if env is None else env).get(api_key_env) if api_key_env else None
 
         if api_key_env and not api_key:
             raise ValueError(
@@ -363,11 +447,11 @@ class RerankerFactoryV2:
 
     @staticmethod
     def _create_late_interaction_reranker(
-        provider: str, config: dict[str, Any]
+        provider: str, config: dict[str, Any], env: Mapping[str, str] | None = None,
     ) -> IReranker:
         """Late-interaction approach 리랭커 생성"""
         provider_info = PROVIDER_REGISTRY[provider]
-        api_key = os.getenv(provider_info["api_key_env"])
+        api_key = (os.environ if env is None else env).get(provider_info["api_key_env"])
 
         if not api_key:
             raise ValueError(
@@ -494,161 +578,3 @@ class RerankerFactoryV2:
     def get_all_providers() -> list[str]:
         """모든 provider 목록 반환"""
         return list(PROVIDER_REGISTRY.keys())
-
-
-# ========================================
-# 레거시 호환 코드
-# ========================================
-
-# 레거시 SUPPORTED_RERANKERS 별칭 (기존 코드 호환용)
-SUPPORTED_RERANKERS: dict[str, dict[str, Any]] = {
-    "gemini-flash": {
-        "type": "llm",
-        "class": "GeminiFlashReranker",
-        "description": "Google Gemini Flash Lite 기반 LLM 리랭커",
-        "requires_api_key": "GOOGLE_API_KEY",
-        "approach": "llm",
-        "provider": "google",
-        "default_config": {
-            "model": "gemini-flash-lite-latest",
-            "max_documents": 20,
-            "timeout": 15,
-        },
-    },
-    "openai-llm": {
-        "type": "llm",
-        "class": "OpenAILLMReranker",
-        "description": "OpenAI 모델 기반 LLM 리랭커",
-        "requires_api_key": "OPENAI_API_KEY",
-        "approach": "llm",
-        "provider": "openai",
-        "default_config": {
-            "model": "gpt-5-nano",
-            "max_documents": 20,
-            "timeout": 15,
-            "verbosity": "low",
-            "reasoning_effort": "minimal",
-        },
-    },
-    "jina": {
-        "type": "api",
-        "class": "JinaReranker",
-        "description": "Jina AI Reranker API",
-        "requires_api_key": "JINA_API_KEY",
-        "approach": "cross-encoder",
-        "provider": "jina",
-        "default_config": {
-            "model": "jina-reranker-v2-base-multilingual",
-            "endpoint": "https://api.jina.ai/v1/rerank",
-            "timeout": 30.0,
-        },
-    },
-    "jina-colbert": {
-        "type": "colbert",
-        "class": "JinaColBERTReranker",
-        "description": "Jina ColBERT v2 Late-Interaction 리랭커",
-        "requires_api_key": "JINA_API_KEY",
-        "approach": "late-interaction",
-        "provider": "jina",
-        "default_config": {
-            "model": "jina-colbert-v2",
-            "top_n": 10,
-            "timeout": 10,
-            "max_documents": 20,
-        },
-    },
-    "cohere": {
-        "type": "api",
-        "class": "CohereReranker",
-        "description": "Cohere Rerank API (100+ 언어 지원)",
-        "requires_api_key": "COHERE_API_KEY",
-        "approach": "cross-encoder",
-        "provider": "cohere",
-        "default_config": {
-            "model": "rerank-multilingual-v3.0",
-            "top_n": 10,
-            "timeout": 30,
-        },
-    },
-}
-
-
-class RerankerFactory:
-    """
-    레거시 호환용 RerankerFactory
-
-    새 코드에서는 RerankerFactoryV2 사용을 권장합니다.
-    이 클래스는 기존 코드와의 호환성을 위해 유지됩니다.
-    """
-
-    @staticmethod
-    def create(config: dict[str, Any]) -> IReranker:
-        """
-        레거시 설정 기반 리랭커 생성
-
-        Args:
-            config: 전체 설정 딕셔너리
-
-        Returns:
-            IReranker 인스턴스
-        """
-        reranking_config = config.get("reranking", {})
-
-        # 새 설정 구조(approach/provider)가 있으면 v2 팩토리 사용
-        if "approach" in reranking_config:
-            return RerankerFactoryV2.create(config)
-
-        # 레거시 설정 구조 처리 (default_provider 또는 provider 필드)
-        # 레거시 기본값은 gemini-flash였음
-        default_provider = reranking_config.get(
-            "default_provider",
-            reranking_config.get("provider", "gemini-flash")
-        )
-
-        # 레거시 provider를 새 approach/provider로 변환
-        legacy_mapping = {
-            "gemini-flash": ("llm", "google"),
-            "gemini_flash": ("llm", "google"),
-            "openai-llm": ("llm", "openai"),
-            "openai_llm": ("llm", "openai"),
-            "jina": ("cross-encoder", "jina"),
-            "jina-colbert": ("late-interaction", "jina"),
-            "jina_colbert": ("late-interaction", "jina"),
-        }
-
-        if default_provider in legacy_mapping:
-            approach, provider = legacy_mapping[default_provider]
-
-            # 레거시 openai_llm 설정을 새 openai 설정으로 변환
-            openai_config = reranking_config.get("openai_llm", {})
-
-            new_config = {
-                "reranking": {
-                    **reranking_config,
-                    "approach": approach,
-                    "provider": provider,
-                    "openai": openai_config if openai_config else None,
-                }
-            }
-            return RerankerFactoryV2.create(new_config)
-
-        raise ValueError(f"지원하지 않는 리랭커: {default_provider}")
-
-    @staticmethod
-    def get_supported_rerankers() -> list[str]:
-        """지원하는 리랭커 목록 반환"""
-        return list(SUPPORTED_RERANKERS.keys())
-
-    @staticmethod
-    def list_rerankers_by_type(reranker_type: str) -> list[str]:
-        """특정 타입의 리랭커 목록 반환"""
-        return [
-            name
-            for name, info in SUPPORTED_RERANKERS.items()
-            if info.get("type") == reranker_type
-        ]
-
-    @staticmethod
-    def get_reranker_info(name: str) -> dict[str, Any] | None:
-        """특정 리랭커 정보 반환"""
-        return SUPPORTED_RERANKERS.get(name)

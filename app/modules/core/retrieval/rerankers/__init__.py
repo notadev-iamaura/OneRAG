@@ -19,13 +19,21 @@ __all__ = [
     "OpenRouterReranker",
     "RerankerChain",
     "RerankerChainConfig",
-    "RerankerFactory",
     "RerankerFactoryV2",
-    "SUPPORTED_RERANKERS",
     "LocalReranker",
+    "JevDecisionReranker",
+    "RerankerModeConfigError",
+    "ResolvedRerankMode",
+    "normalize_mode_value",
+    "resolve_rerank_mode",
+    "preflight_rerank_mode",
 ]
 
 _EXPORTS = {
+    **{name: ("app.modules.core.retrieval.rerankers.mode", name) for name in (
+        "RerankerModeConfigError", "ResolvedRerankMode", "normalize_mode_value",
+        "resolve_rerank_mode", "preflight_rerank_mode",
+    )},
     "IReranker": ("app.modules.core.retrieval.interfaces", "IReranker"),
     "JinaReranker": ("app.modules.core.retrieval.rerankers.jina_reranker", "JinaReranker"),
     "JinaColBERTReranker": (
@@ -60,15 +68,14 @@ _EXPORTS = {
         "app.modules.core.retrieval.rerankers.reranker_chain",
         "RerankerChainConfig",
     ),
-    "RerankerFactory": ("app.modules.core.retrieval.rerankers.factory", "RerankerFactory"),
     "RerankerFactoryV2": ("app.modules.core.retrieval.rerankers.factory", "RerankerFactoryV2"),
-    "SUPPORTED_RERANKERS": (
-        "app.modules.core.retrieval.rerankers.factory",
-        "SUPPORTED_RERANKERS",
-    ),
     "LocalReranker": (
         "app.modules.core.retrieval.rerankers.local_reranker",
         "LocalReranker",
+    ),
+    "JevDecisionReranker": (
+        "app.modules.core.retrieval.rerankers.jev_decision_reranker",
+        "JevDecisionReranker",
     ),
 }
 

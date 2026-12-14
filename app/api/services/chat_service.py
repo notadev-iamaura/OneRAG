@@ -15,9 +15,9 @@ Phase 3.2: chat.py에서 추출한 검증된 비즈니스 로직
 import asyncio
 import time
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from ...lib.errors import ErrorCode, SessionError
 from ...lib.langfuse_client import langfuse_context, observe
@@ -25,7 +25,11 @@ from ...lib.logger import get_logger
 from ...lib.metrics import CostTracker, PerformanceMetrics
 from ...lib.topic_extractor import extract_topic
 from ...lib.types import RAGResultDict, SessionInfoDict, SessionResult, StatsDict
+from ...modules.core.generation.citations import AnswerCitations
+from ...modules.core.generation.generator import DocumentStreamProgress, GenerationModule
+from .blocked_response import DEFAULT_BLOCKED_ANSWER
 from .rag_pipeline import RAGPipeline
+from .source_contract import normalize_source_payload
 
 # LangSmith 트레이싱 import
 try:
@@ -35,14 +39,18 @@ try:
 except ImportError:
     LANGSMITH_AVAILABLE = False
 
-    def traceable(*args, **kwargs):  # type: ignore[no-redef]
-        def decorator(func):
+    def _noop_traceable(*args: Any, **kwargs: Any) -> Callable[[Any], Any]:
+        def decorator(func: Any) -> Any:
             return func
 
         return decorator
 
+    traceable = _noop_traceable
+
 
 logger = get_logger(__name__)
+
+_DEFAULT_FIRST_TOKEN_TIMEOUT = 25.0
 
 
 # 스트리밍(SSE/WS)에서 검색 결과가 0건일 때 사용자에게 chunk로 안내하는 informational
@@ -292,7 +300,7 @@ class ChatService:
         라벨이라 검색/라우팅 동작에는 영향을 주지 않는다.
         """
         topic_keywords = self.config.get("routing", {}).get("topic_keywords")
-        return extract_topic(message, topic_keywords)
+        return str(extract_topic(message, topic_keywords))
 
     @traceable(
         name="RAGPipeline",
@@ -337,9 +345,10 @@ class ChatService:
         )
 
         # RAGPipeline.execute() 단일 호출 (8단계 오케스트레이션)
-        return await self.rag_pipeline.execute(
+        result = await self.rag_pipeline.execute(
             message=message, session_id=session_id, options=options
         )
+        return cast(RAGResultDict, result)
 
     async def add_conversation_to_session(
         self, session_id: str, user_message: str, assistant_answer: str, metadata: dict[str, Any]
@@ -384,7 +393,7 @@ class ChatService:
 
     def get_stats(self) -> StatsDict:
         """현재 통계 반환"""
-        return self.stats.copy()  # type: ignore[return-value]
+        return cast(StatsDict, dict(self.stats))
 
     async def get_session_info(self, session_id: str) -> SessionInfoDict:
         """
@@ -453,14 +462,15 @@ class ChatService:
             )
             # 점수 추출: 0.0도 유효한 값이므로 `or` 대신 명시적 None 검사를 사용한다(#14).
             score_candidates = (
-                getattr(document, "score", None),
+                document.get("score") if isinstance(document, dict) else getattr(document, "score", None),
                 metadata.get("score"),
                 metadata.get("relevance"),
             )
             score = next(
                 (candidate for candidate in score_candidates if candidate is not None),
-                0.0,
+                None,
             )
+            has_score = isinstance(score, (int, float)) and not isinstance(score, bool)
             source_name = (
                 metadata.get("source")
                 or metadata.get("source_file")
@@ -469,14 +479,25 @@ class ChatService:
                 or f"document-{index + 1}"
             )
 
-            sources.append(
-                {
-                    "id": index,
-                    "document": str(source_name),
-                    "content_preview": str(content)[:200],
-                    "relevance": float(score) if isinstance(score, (int, float)) else 0.0,
-                }
+            name, excerpt = str(source_name), str(content)
+            masker = self.rag_pipeline.privacy_masker
+            if masker:
+                name, excerpt = masker.mask_filename(name), masker.mask_text(excerpt)
+            public_ids = {
+                key: metadata[key] for key in (
+                    "document_id", "doc_id", "file_id", "id", "_id", "source_id", "citation_id",
+                    "page", "page_number", "page_index", "chunk", "chunk_index",
+                ) if key in metadata
+            }
+            payload = normalize_source_payload(
+                sequence_id=index, source_type="rag", metadata=public_ids, document_name=name,
+                mask_text=masker.mask_text if masker else None,
+                content_preview=excerpt[:200], relevance=float(score) if isinstance(score, (int, float)) else 0.0,
+                relevance_unit="raw" if has_score else "unavailable",
             )
+            sources.append({key: payload[key] for key in (
+                "id", "source_id", "document", "document_id", "page", "chunk", "content_preview", "relevance", "relevance_unit",
+            )})
         return sources
 
     def _get_stream_model_info(self, generation_module: Any | None) -> dict[str, Any]:
@@ -493,11 +514,11 @@ class ChatService:
         """Resolve the first-token watchdog timeout in seconds."""
         timeout = options.get("first_token_timeout", options.get("stream_first_token_timeout"))
         if timeout is None:
-            timeout = self.config.get("streaming", {}).get("first_token_timeout", 25.0)
+            timeout = self.config.get("streaming", {}).get("first_token_timeout", _DEFAULT_FIRST_TOKEN_TIMEOUT)
         try:
             return max(float(timeout), 0.0)
         except (TypeError, ValueError):
-            return 25.0
+            return _DEFAULT_FIRST_TOKEN_TIMEOUT
 
     @staticmethod
     def _estimate_stream_tokens(answer: str, chunk_count: int) -> int:
@@ -528,6 +549,19 @@ class ChatService:
         if current:
             chunks.append("".join(current))
         return chunks
+
+    def _stream_hallucination_gate_triggered(self, message: str, documents: list[Any]) -> bool:
+        """비스트리밍 환각 게이트와 같은 조건(활성 + 기간 일치 요구 + 불일치)인지 판정한다."""
+        pipeline = self.rag_pipeline
+        if not getattr(pipeline, "hallucination_gate_enabled", False):
+            return False
+        if not getattr(pipeline, "hallucination_gate_require_period_match", False):
+            return False
+        try:
+            return bool(pipeline._hallucination_gate_period_mismatch(message, documents))
+        except Exception as gate_error:  # noqa: BLE001 - 판정 실패는 비치명적
+            logger.debug("스트리밍 환각 게이트 판정 실패(무시)", extra={"error": str(gate_error)})
+            return False
 
     @observe(name="RAG Pipeline (Streaming)", capture_input=False, capture_output=False)
     async def stream_rag_pipeline(
@@ -590,80 +624,116 @@ class ChatService:
                     logger.debug(f"스트리밍: 새 세션 생성 - {final_session_id}")
 
                 # 2. 세션 컨텍스트 조회 (비스트리밍)
-                session_context = await session_module.get_context_string(final_session_id)
+                # 세션 컨텍스트는 run_retrieval_phase(prepare_context)가 한 번만 읽는다(중복 I/O 제거).
+                session_context = ""
             else:
                 session_context = ""
                 if not final_session_id:
                     final_session_id = str(uuid.uuid4())
 
+            route_decision = await self.rag_pipeline.route_query(
+                message, final_session_id or "", start_time
+            )
+            if not route_decision.should_continue:
+                immediate = route_decision.immediate_response or {}
+                route = route_decision.metadata.get("route") or route_decision.metadata.get(
+                    "llm_route"
+                )
+                answer = str(
+                    immediate.get("answer")
+                    or (DEFAULT_BLOCKED_ANSWER if route == "blocked" else "")
+                )
+                yield {
+                    "event": "metadata",
+                    "data": {
+                        "session_id": final_session_id,
+                        "search_results": 0,
+                        "ranked_results": 0,
+                        "reranking_applied": False,
+                        "message_id": message_id,
+                        "sources": [],
+                        "route": route,
+                        "timestamp": datetime.now().isoformat(),
+                    },
+                }
+                if answer:
+                    yield {"event": "chunk", "data": answer, "chunk_index": 0}
+                processing_time = time.time() - start_time
+                if final_session_id and answer:
+                    try:
+                        await self.add_conversation_to_session(
+                            final_session_id,
+                            message,
+                            answer,
+                            {
+                                "tokens_used": 0,
+                                "processing_time": processing_time,
+                                "sources": [],
+                                "topic": immediate.get("topic") or self.extract_topic(message),
+                                "model_info": immediate.get("model_info", {}),
+                                "message_id": message_id,
+                                "route": route,
+                                "can_evaluate": False,
+                            },
+                        )
+                    except Exception as persist_error:  # noqa: BLE001 - 스트리밍 저장 실패는 비치명적
+                        logger.warning(
+                            "스트리밍 단락 응답 저장 실패",
+                            extra={"session_id": final_session_id, "error": str(persist_error)},
+                        )
+                yield {
+                    "event": "done",
+                    "data": {
+                        "session_id": final_session_id,
+                        "message_id": message_id,
+                        "total_chunks": 1 if answer else 0,
+                        "processing_time": processing_time,
+                        "tokens_used": 0,
+                        "sources": [],
+                        "route": route,
+                        "model_info": immediate.get("model_info", {}),
+                        "token_estimation": "routing_short_circuit",
+                    },
+                }
+                return
+
             # 3. 문서 검색 (비스트리밍)
-            retrieval_module = self.modules.get("retrieval")
-            # 일부 DI 구성에서 retrieval 모듈이 코루틴/Future로 지연 제공되므로 해소한다
-            # ('_asyncio.Future' object has no attribute 'search' 방지).
-            if asyncio.iscoroutine(retrieval_module) or isinstance(
-                retrieval_module, asyncio.Future
-            ):
-                retrieval_module = await retrieval_module
-            search_results = []
-
-            if retrieval_module:
-                try:
-                    search_results = await retrieval_module.search(message, {
-                        "limit": options.get("limit", 8),
-                        "min_score": options.get("min_score", 0.05),
-                    })
-                    logger.debug(f"스트리밍: 검색 완료 - {len(search_results)}개 문서")
-                except Exception as e:
-                    logger.warning(f"스트리밍: 검색 실패 - {e}")
-
-            # 4. 리랭킹 (비스트리밍) — 통짜 rerank_documents 재사용.
-            #    no-op 리랭커 감지(_is_noop_rerank), min_score 필터, 점수 주석은
-            #    모두 RAGPipeline.rerank_documents 내부에서 통짜(execute)와 동일하게
-            #    처리된다. 스트리밍이 인라인으로 중복 구현하면 no-op 폴백 리랭커가
-            #    전체 문서를 잘못 필터링해 검색 0건처럼 보이는 회귀가 발생한다(#2).
-            reranked_documents = search_results  # 기본값: 원본 검색 결과
+            # 검색 국면은 비스트리밍 execute()와 같은 run_retrieval_phase를 공유한다.
+            # (세션 컨텍스트, 멀티턴 재작성, 쿼리 확장, 정확 식별자/문서명 구출, 리랭크 융합·
+            #  안정화, 앵커 부스트, 컨텍스트 확장이 스트리밍에서도 동일하게 적용된다.)
+            search_results: list[Any] = []
+            reranked_documents: list[Any] = []
             reranking_applied = False
-
-            if search_results:
-                try:
-                    rerank_results = await self.rag_pipeline.rerank_documents(
-                        message,
-                        search_results,
-                        options,
-                    )
-                    reranked_documents = rerank_results.documents
-                    reranking_applied = rerank_results.reranked
-                    logger.debug(
-                        f"스트리밍: 리랭킹 단계 완료 - {len(reranked_documents)}개 문서 "
-                        f"(reranked={reranking_applied})"
-                    )
-                except Exception as e:
-                    # rerank_documents는 내부에서 대부분의 실패를 흡수하지만,
-                    # 방어적으로 원본 검색 결과로 graceful 진행한다.
-                    logger.warning(f"스트리밍: 리랭킹 실패, 원본 사용 - {e}")
-                    reranked_documents = search_results
-                    reranking_applied = False
-
-            # 4-1. 인접 청크 컨텍스트 확장 (opt-in) — 통짜(execute)와 동일하게
-            #     expand_context_documents를 호출해 SSE에서도 동일하게 동작시킨다.
-            #     기본값 off: config(rag.context_expansion.enabled) 또는 옵션
-            #     (expand_adjacent_chunks/context_expansion_enabled)이 켜졌을 때만
-            #     인접 청크를 추가한다. 미지원/메타데이터 부재 시 원본을 반환한다(#9).
             context_expanded_grew = False
-            if reranked_documents:
-                pre_expand_count = len(reranked_documents)
-                try:
-                    reranked_documents = await self.rag_pipeline.expand_context_documents(
-                        reranked_documents, options
-                    )
-                    context_expanded_grew = len(reranked_documents) > pre_expand_count
-                except Exception as e:
-                    # 확장 실패는 비치명적 — 리랭킹 결과 그대로 진행.
-                    logger.warning(f"스트리밍: 컨텍스트 확장 실패, 원본 사용 - {e}")
-
-            # Langfuse trace에 세션 ID를 기록해 대시보드에서 세션별 그룹핑/필터를
-            # 가능하게 한다. LANGFUSE 비활성 시 langfuse_context는 더미 no-op이며,
-            # 관측 실패가 스트리밍을 깨뜨리지 않도록 예외를 흡수한다(graceful degradation).
+            sql_search_result = None
+            # 비스트리밍 execute()와 동일하게 라우팅이 정한 data_source를 검색 옵션에 반영한다.
+            data_source = route_decision.metadata.get("data_source")
+            if data_source is not None:
+                options["data_source"] = data_source
+            try:
+                phase = await self.rag_pipeline.run_retrieval_phase(
+                    message,
+                    final_session_id or "",
+                    options,
+                    start_time=start_time,
+                    budget=lambda: self.rag_pipeline._remaining_stream_budget(start_time),
+                )
+                search_results = list(phase.retrieval_results.documents)
+                reranked_documents = list(phase.context_documents)
+                reranking_applied = phase.rerank_results.reranked
+                context_expanded_grew = len(phase.context_documents) > len(
+                    phase.rerank_results.documents
+                )
+                sql_search_result = phase.sql_search_result
+                if phase.prepared_context.session_context:
+                    session_context = phase.prepared_context.session_context
+                logger.debug(
+                    f"스트리밍: 검색 국면 완료 - 검색 {len(search_results)}개, "
+                    f"컨텍스트 {len(reranked_documents)}개 (reranked={reranking_applied})"
+                )
+            except Exception as e:
+                # 검색 실패는 비치명적: 문서 없음 경로(canned no-answer)로 계속 진행한다.
+                logger.warning(f"스트리밍: 검색 국면 실패, 빈 컨텍스트로 진행 - {e}")
             try:
                 langfuse_context.update_current_trace(session_id=final_session_id)
             except Exception:  # noqa: BLE001 - 관측 실패는 파이프라인에 비치명적
@@ -687,8 +757,10 @@ class ChatService:
 
             # 6. 스트리밍 답변 생성
             generation_module = self.modules.get("generation")
+            reader = AnswerCitations(message)
             model_info = self._get_stream_model_info(generation_module)
             stream_tokens_used = 0
+            stream_progress: DocumentStreamProgress | None = None
             # 안내성(문서 없음) 응답은 실제 답변이 아니므로 저장/성공 집계에서 제외한다(#7/[28]).
             canned_no_answer = False
 
@@ -718,6 +790,13 @@ class ChatService:
                 # 실제 히트가 이웃 청크에 밀려나지 않게 한다(비스트리밍 execute와 정합)(#3).
                 if context_expanded_grew:
                     generation_options.setdefault("max_context_documents", 20)
+                if sql_search_result is not None and getattr(sql_search_result, "used", False):
+                    generation_options["sql_context"] = sql_search_result.formatted_context
+                else:
+                    generation_options["_answer_citations"] = reader
+                    if isinstance(generation_module, GenerationModule):
+                        stream_progress = DocumentStreamProgress()
+                        generation_options["_document_stream_progress"] = stream_progress
 
                 # 스트리밍 호출
                 # 첫 청크(first-chunk) 타임아웃 + 청크 간(inter-chunk) 타임아웃.
@@ -746,11 +825,8 @@ class ChatService:
                     chunk_emitted = False
                     fallback_reason: str | None = None
                     try:
-                        is_first_chunk = True
+                        chunk_timeout: float | None = first_chunk_timeout
                         while True:
-                            chunk_timeout = (
-                                first_chunk_timeout if is_first_chunk else inter_chunk_timeout
-                            )
                             try:
                                 if chunk_timeout is not None and chunk_timeout > 0:
                                     text_chunk = await asyncio.wait_for(
@@ -770,12 +846,12 @@ class ChatService:
                                     logger.warning(
                                         "스트리밍 첫 청크 타임아웃, 비스트리밍 fallback 진입",
                                         extra={
-                                            "timeout": first_chunk_timeout,
+                                            "timeout": chunk_timeout,
                                             "session_id": final_session_id,
                                         },
                                     )
                                     fallback_reason = (
-                                        f"first_token_timeout:{first_chunk_timeout}"
+                                        f"before_visible_timeout:{chunk_timeout}"
                                     )
                                     break
                                 # 이미 청크를 보낸 뒤 중간 timeout: 폴백 시 중복 답변이
@@ -791,6 +867,14 @@ class ChatService:
                                 }
                                 return
 
+                            if stream_progress is not None and text_chunk == "":
+                                # A provider token is buffered for citation parsing or PII
+                                # masking. Renew the idle deadline without sending its contents.
+                                if not chunk_emitted:
+                                    chunk_timeout = (
+                                        inter_chunk_timeout or first_chunk_timeout or _DEFAULT_FIRST_TOKEN_TIMEOUT
+                                    )
+                                continue
                             answer_chunks.append(str(text_chunk))
                             # GAP #5: burst flush 방지를 위한 서버사이드 페이싱.
                             last_chunk_sent_at = await self._pace_stream_chunk(
@@ -803,7 +887,7 @@ class ChatService:
                             }
                             chunk_index += 1
                             chunk_emitted = True
-                            is_first_chunk = False
+                            chunk_timeout = inter_chunk_timeout
                     except Exception as stream_error:
                         # 첫 청크 전(아직 chunk 미전송) 예외는 폴백 대상.
                         # 이미 청크를 보낸 뒤라면 중복 답변 방지를 위해 기존 에러 처리.
@@ -831,6 +915,11 @@ class ChatService:
 
                     if fallback_reason is not None:
                         try:
+                            stream_progress = None
+                            generation_options.pop("_document_stream_progress", None)
+                            if "_answer_citations" in generation_options:
+                                reader = AnswerCitations(message)
+                                generation_options["_answer_citations"] = reader
                             fallback_result = await generation_module.generate_answer(
                                 query=message,
                                 context_documents=context_documents,
@@ -903,27 +992,39 @@ class ChatService:
             if answer_text.strip() == NO_DOCUMENTS_MESSAGE.strip():
                 canned_no_answer = True
             # 안내성 응답(canned_no_answer)이거나 답변이 비면 토큰을 0으로 보고한다([28]).
+            provider_tokens = stream_progress.total_tokens if stream_progress else None
             if canned_no_answer or not answer_text:
                 tokens_used = 0
             else:
-                tokens_used = stream_tokens_used or self._estimate_stream_tokens(
+                tokens_used = provider_tokens or stream_tokens_used or self._estimate_stream_tokens(
                     answer_text, chunk_index
                 )
 
             # 실제 답변이 있을 때만 저장하고 성공으로 집계한다(#7).
+            cited_sources = (
+                self.rag_pipeline.format_answer_citations(reader.citations)
+                if reader.passages or (
+                    isinstance(generation_module, GenerationModule)
+                    and not getattr(sql_search_result, "used", False)
+                ) else None
+            )
+            period_mismatch = self._stream_hallucination_gate_triggered(message, reranked_documents)
+            if period_mismatch:
+                cited_sources = []
             persisted_real_answer = bool(
                 final_session_id and answer_text and not canned_no_answer
             )
             if persisted_real_answer:
                 try:
                     await self.add_conversation_to_session(
-                        final_session_id,
+                        str(final_session_id),
                         message,
                         answer_text,
                         {
                             "tokens_used": tokens_used,
                             "processing_time": processing_time,
-                            "sources": stream_sources,
+                            "sources": stream_sources if cited_sources is None else cited_sources,
+                            "retrieved_sources": stream_sources,
                             "topic": self.extract_topic(message),
                             "model_info": model_info,
                             "message_id": message_id,
@@ -948,7 +1049,7 @@ class ChatService:
                 }
             )
 
-            done_event = {
+            done_event: dict[str, Any] = {
                 "event": "done",
                 "data": {
                     "session_id": final_session_id,
@@ -958,9 +1059,17 @@ class ChatService:
                     "tokens_used": tokens_used,
                     "sources": stream_sources,
                     "model_info": model_info,
-                    "token_estimation": "estimated_from_stream",
+                    "token_estimation": "provider_usage" if provider_tokens else "estimated_from_stream",
                 },
             }
+            # 환각 게이트(기간 불일치)는 전체 답변을 본 뒤 판정하므로 스트리밍 텍스트를 바꾸지는
+            # 않고, 비스트리밍과 같은 기준의 판정 결과를 done 이벤트에 실어 클라이언트가 안내할 수
+            # 있게 한다.
+            if cited_sources is not None:
+                done_event["data"]["cited_sources"] = cited_sources
+                done_event["data"]["grounding_status"] = "insufficient" if period_mismatch else reader.status
+            if period_mismatch:
+                done_event["data"]["hallucination_gate"] = "period_mismatch"
             yield done_event
 
             logger.info(

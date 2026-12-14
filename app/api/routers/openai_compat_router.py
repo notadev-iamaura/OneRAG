@@ -30,6 +30,7 @@ from app.api.schemas.openai_compat import (
     OpenAIModelList,
     OpenAIStreamChunk,
 )
+from app.api.services.blocked_response import DEFAULT_BLOCKED_ANSWER
 from app.api.services.openai_model_resolver import (
     list_available_models,
     parse_model,
@@ -47,6 +48,12 @@ _modules: dict[str, Any] = {}
 
 # 검색 결과 최대 개수 (openai_compat.yaml에서 설정 가능)
 _MAX_SEARCH_RESULTS = 5
+
+
+class _QueryBlockedError(Exception):
+    def __init__(self, answer: str) -> None:
+        self.answer = answer
+        super().__init__(answer)
 
 # =============================================================================
 # RAG 프롬프트 래퍼 (기본값 + 외부화 오버라이드 경로)
@@ -305,6 +312,8 @@ async def _pipeline_rag_search(
         [{"content": str}, ...] 형태의 문서 리스트. 결과가 없으면 빈 리스트.
 
     Raises:
+        _QueryBlockedError: 차단 결정 또는 route_query 실패 시 기본 거절 응답을 반환한다.
+            호출측은 HTTP 200의 OpenAI 형식 완료/스트림으로 변환하며 검색과 LLM을 건너뛴다.
         Exception: prepare_context/retrieve 실패는 호출측이 잡아 단순 검색으로 폴백한다.
     """
     pipeline = chat_service.rag_pipeline
@@ -313,14 +322,20 @@ async def _pipeline_rag_search(
     start_time = time.time()
     options: dict[str, Any] = {"limit": _MAX_SEARCH_RESULTS}
 
-    # 라우팅으로 data_source(namespace) 재판단(통짜 경로와 일관화). 실패는 비치명적.
+    # 라우팅 실패 시 차단 검사를 우회하지 않도록 기본 거절 응답으로 종료한다.
     try:
         route_decision = await pipeline.route_query(user_message, session_id, start_time)
-        data_source = route_decision.metadata.get("data_source")
-        if data_source is not None:
-            options["data_source"] = data_source
-    except Exception as e:  # noqa: BLE001 - 라우팅 실패는 비치명적
-        logger.warning(f"/v1 라우팅 실패(무시): {e}")
+    except Exception as e:  # noqa: BLE001 - 보안 경로: 라우팅 실패 시 fail-closed(거절 응답)
+        logger.warning(f"/v1 라우팅 실패 → 기본 거절 응답(fail-closed): {e}")
+        raise _QueryBlockedError(DEFAULT_BLOCKED_ANSWER) from e
+
+    if not route_decision.should_continue:
+        immediate = route_decision.immediate_response or {}
+        raise _QueryBlockedError(immediate.get("answer") or DEFAULT_BLOCKED_ANSWER)
+
+    data_source = route_decision.metadata.get("data_source")
+    if data_source is not None:
+        options["data_source"] = data_source
 
     # standalone rewrite + 멀티쿼리 확장(적재된 ephemeral 세션 맥락 참조)
     prepared = await pipeline.prepare_context(user_message, session_id)
@@ -378,6 +393,8 @@ async def _rag_search(
             )
             ephemeral_sid = await _seed_ephemeral_session(chat_service, chat_history)
             return await _pipeline_rag_search(chat_service, user_message, ephemeral_sid)
+        except _QueryBlockedError:
+            raise
         except Exception as e:  # noqa: BLE001 - 파이프라인 실패는 단순 검색으로 폴백
             logger.warning(f"RAG 파이프라인 검색 실패, 단순 검색으로 폴백: {e}")
         finally:
@@ -469,7 +486,15 @@ async def chat_completions(request: Request, req: OpenAICompletionRequest) -> An
     # 4. 문서 검색 (RAG) — 메인 채팅과 동일한 멀티쿼리·rerank 체인 재사용(#14 비대칭 해소).
     #    messages를 함께 넘겨 멀티턴 직전 맥락을 검색에 반영한다(GAP #1).
     #    chat_service 미주입/실패 시 retriever.search 단순 검색으로 폴백.
-    documents = await _rag_search(user_message, req.messages)
+    try:
+        documents = await _rag_search(user_message, req.messages)
+    except _QueryBlockedError as blocked:
+        return OpenAICompletionResponse.create(
+            model=req.model,
+            content=blocked.answer,
+            prompt_tokens=len(user_message.split()),
+            completion_tokens=len(blocked.answer.split()),
+        ).model_dump()
 
     # 5. RAG 프롬프트 구성
     rag_prompt = _build_rag_prompt(user_message, documents)
@@ -541,7 +566,17 @@ async def _stream_completion(
     async def event_generator():  # type: ignore[return]
         # 1. 문서 검색 — 비스트리밍 경로와 동일한 멀티쿼리·rerank 체인 재사용(#14).
         #    messages를 함께 넘겨 멀티턴 직전 맥락을 검색에 반영한다(GAP #1).
-        documents = await _rag_search(user_message, req.messages)
+        try:
+            documents = await _rag_search(user_message, req.messages)
+        except _QueryBlockedError as blocked:
+            chunk = OpenAIStreamChunk.create(
+                model=req.model, content=blocked.answer, index=0, is_first=True
+            )
+            yield f"data: {json.dumps(chunk.model_dump(exclude_none=True), ensure_ascii=False)}\n\n"
+            finish = OpenAIStreamChunk.create_finish(model=req.model)
+            yield f"data: {json.dumps(finish.model_dump(exclude_none=True), ensure_ascii=False)}\n\n"
+            yield "data: [DONE]\n\n"
+            return
 
         # 2. RAG 프롬프트
         rag_prompt = _build_rag_prompt(user_message, documents)

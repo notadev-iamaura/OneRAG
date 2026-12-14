@@ -1,5 +1,5 @@
 # 리랭킹 설정 v2.1
-# 3단계 계층 구조: approach → provider → model
+# legacy 모드의 3단계 계층 구조: approach → provider → model
 #
 # ╔═══════════════════════════════════════════════════════════════════════╗
 # ║  approach (기술 방식)                                                  ║
@@ -19,6 +19,13 @@
 
 reranking:
   enabled: true
+  # 리랭크 모드: legacy | jev (미지정 시 legacy, 명시적 빈 env 값은 오류)
+  # legacy 에서는 리랭킹 단계의 Jev 생성·호출이 0이다.
+  # jev 에서는 리랭킹 단계의 기존 리랭커 생성·호출이 0이다.
+  # jev: TYPESAFE_API_KEY 필수(없으면 시작 실패). 문서 본문이 TypeSafe로 전송됨.
+  # Jev 장애 시 검색 순서 top_n으로 응답 (기존 리랭커로 자동 전환 안 함).
+  # Self-RAG precheck(TypeSafe)와 답변 생성 LLM은 이 값과 별개입니다.
+  mode: "${RERANK_MODE:-}"
   min_score: 0.0  # 기본값 (환경별 설정: environments/*.yaml에서 오버라이드)
 
   # ========================================
@@ -42,8 +49,8 @@ reranking:
   # ========================================
   # 출하 기본값: GOOGLE_API_KEY만으로 동작하는 조합 (quickstart 호환)
   # GOOGLE_API_KEY 부재 시에도 graceful degradation으로 리랭킹 없이 동작합니다.
-  approach: "llm"     # llm | cross-encoder | late-interaction | local
-  provider: "google"  # approach에 따라 유효한 provider 선택
+  approach: "llm"     # legacy 전용: llm | cross-encoder | late-interaction | local
+  provider: "google"  # legacy 전용: approach에 따라 유효한 provider 선택
 
   # (선택) 더 빠른 토큰 레벨 리랭킹을 원하면 아래 조합으로 변경하세요.
   # 단, JINA_API_KEY 환경변수가 반드시 필요합니다 (https://jina.ai/).
@@ -169,8 +176,22 @@ reranking:
     #   동시 요청 폭주 시 이벤트 루프 점유/워커 고갈을 막으려면 30초 권장.
     timeout: 30
 
+  # RERANK_MODE=jev 전용. factory는 항상 enforce로 생성합니다.
+  typesafe:
+    model: "${TYPESAFE_JEV_MODEL:-jev-1.13.0}"
+    question_type: "noul"
+    min_relevance: 0.5
+    min_keep: 1  # enforce에서 top_n 범위 내 최소 보존 수 / floor within top_n
+    max_documents: 20
+    max_passage_chars: 2000
+    timeout: 3.0
+    deadline_seconds: 5.0  # enforce 배치 전체 제한 / enforce batch deadline
+    concurrency: 4
+    circuit_failure_threshold: 5
+    circuit_cooldown_seconds: 30
+
 # ========================================
-# approach 선택 가이드
+# legacy 모드 approach 선택 가이드
 # ========================================
 #
 # 🎯 빠른 응답 필요 (실시간 채팅):
@@ -197,3 +218,9 @@ reranking:
 #   → approach: local, provider: bge
 #   → BAAI/bge-reranker-v2-m3, 한국어/일본어 등 다국어 품질 우수
 #   → torch + transformers 필요 (uv sync --extra local-embedding)
+#
+# Jev 켜기:
+#   → RERANK_MODE=jev + TYPESAFE_API_KEY 설정 후 워커 재시작
+#   → 리랭킹 단계의 기존 리랭커 OFF, Jev 관련성 필터 ON
+#   → 되돌리기: RERANK_MODE=legacy를 명시한 뒤 재시작
+#   → 마이그레이션/롤링 절차: docs/RERANK_MODE.md

@@ -1,8 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ToastMessage,
   SourceAdditionalMetadata,
   ApiLog,
+  ChatMessage,
+  SessionInfo,
 } from '../types';
 
 // Custom Hooks
@@ -12,6 +14,7 @@ import { useChatInteraction } from '../hooks/chat/useChatInteraction';
 import { useOfflineDetection } from '../hooks/useOfflineDetection';
 import { useEmbedBridge } from '../embed/useEmbedBridge';
 import { useMenuMessages } from '../i18n/useMenuLocale';
+import { formatSourceRelevance } from '../utils/chat/formatters';
 
 // Components
 import { ChatDevTools } from './chat/ChatDevTools';
@@ -36,20 +39,25 @@ interface ChatTabProps {
 export const ChatTab: React.FC<ChatTabProps> = ({ showToast, embedMode = false }) => {
   const { messages: t } = useMenuMessages();
   // API Logs State
-  const [apiLogs, setApiLogs] = React.useState<ApiLog[]>([]);
+  const [apiLogs, setApiLogs] = useState<ApiLog[]>([]);
+  // 세션 정보(DevTools 표시용). 세션 훅이 전환/초기화 시 null로 리셋하고, 메시지 훅이 폴백으로 채운다.
+  const [sessionInfo, setSessionInfo] = useState<SessionInfo | null>(null);
+  // 세션 훅이 로드한 히스토리(세션 복원/전환). useChatMessages가 이 값을 messages 상태로 동기화한다.
+  const [initialMessages, setInitialMessages] = useState<ChatMessage[]>([]);
   const { isOnline } = useOfflineDetection();
 
   // 1. Session Logic Hook
   const {
     sessionId,
-    sessionInfo,
-    setSessionInfo,
-    initialMessages,
     handleNewSession,
     switchSession,
     synchronizeSessionId,
-    refreshSessionInfo
-  } = useChatSession({ showToast, setApiLogs });
+  } = useChatSession({
+    showToast,
+    setApiLogs,
+    setMessages: setInitialMessages,
+    setSessionInfo,
+  });
 
   // 2. Message Logic Hook
   const {
@@ -68,7 +76,6 @@ export const ChatTab: React.FC<ChatTabProps> = ({ showToast, embedMode = false }
     sessionId,
     initialMessages,
     synchronizeSessionId,
-    refreshSessionInfo,
     setSessionInfo,
     showToast,
     setApiLogs
@@ -124,9 +131,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ showToast, embedMode = false }
       return s.trim().length > 0 ? s : t.common.notAvailable;
     };
 
-    const similarity = typeof selectedChunk.relevance === 'number'
-      ? `${(selectedChunk.relevance * 100).toFixed(2)}%`
-      : undefined;
+    const relevance = formatSourceRelevance(selectedChunk);
 
     return [
       { label: t.chatTab.documentId, value: formatPrimitive(selectedChunk.id) },
@@ -135,9 +140,9 @@ export const ChatTab: React.FC<ChatTabProps> = ({ showToast, embedMode = false }
       { label: t.chatTab.priority, value: formatPrimitive(meta.priority_level) },
       { label: t.chatTab.chunkNumber, value: formatPrimitive(selectedChunk.chunk !== null && selectedChunk.chunk !== undefined ? `#${selectedChunk.chunk}` : null) },
       { label: t.chatTab.page, value: formatPrimitive(selectedChunk.page) },
-      { label: t.chatTab.similarity, value: formatPrimitive(similarity) },
+      { label: t.chatTab.similarity, value: formatPrimitive(relevance?.percent == null ? undefined : relevance.text) },
       { label: t.chatTab.totalChunks, value: formatPrimitive(selectedChunk.total_chunks) },
-      { label: t.chatTab.originalScore, value: formatPrimitive(selectedChunk.original_score) },
+      { label: t.chatTab.originalScore, value: formatPrimitive(selectedChunk.original_score ?? (relevance?.percent === null ? relevance.text : null)) },
       { label: t.chatTab.rerankMethod, value: formatPrimitive(selectedChunk.rerank_method) },
       { label: t.chatTab.uploadedAt, value: formatPrimitive(meta.uploaded_at) },
     ];

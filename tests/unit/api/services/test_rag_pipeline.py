@@ -30,6 +30,7 @@ from app.api.services.rag_pipeline import (
     RetrievalResults,
     RouteDecision,
 )
+from app.lib.request_cost import get_current_ledger
 from app.lib.types import RAGResultDict
 from app.modules.core.generation.generator import GenerationResult
 from app.modules.core.retrieval.interfaces import SearchResult
@@ -140,7 +141,8 @@ class TestExecute:
         return RAGPipeline(config=mock_config, **mock_modules)
 
     @pytest.mark.asyncio
-    async def test_execute_standard_mode_success(self, pipeline: RAGPipeline) -> None:
+    @pytest.mark.parametrize("scoped_agent", [False, True])
+    async def test_execute_standard_mode_success(self, pipeline: RAGPipeline, scoped_agent: bool) -> None:
         """
         표준 모드 성공 실행
 
@@ -148,6 +150,11 @@ class TestExecute:
         When: execute 호출
         Then: 7단계 파이프라인 실행 후 결과 반환
         """
+        options: dict[str, Any] = {"use_agent": scoped_agent}
+        if scoped_agent:
+            options.update(filters={"group": "sales"}, rag_mode="grok_answer")
+            pipeline.agent_orchestrator = AsyncMock()
+
         # Mock: 각 단계
         with (
             patch.object(pipeline, "route_query") as mock_route,
@@ -197,7 +204,7 @@ class TestExecute:
             result = await pipeline.execute(
                 message="테스트 질문",
                 session_id="test-session",
-                options={"use_agent": False},
+                options=options,
             )
 
         # 검증
@@ -205,6 +212,8 @@ class TestExecute:
         mock_route.assert_called_once()
         mock_prepare.assert_called_once()
         mock_retrieve.assert_called_once()
+        if scoped_agent:
+            pipeline.agent_orchestrator.run.assert_not_awaited()
         mock_rerank.assert_called_once()
         mock_expand.assert_awaited_once()
         mock_generate.assert_called_once()
@@ -263,7 +272,11 @@ class TestExecute:
         mock_modules["agent_orchestrator"] = mock_agent
         pipeline = RAGPipeline(config=mock_config, **mock_modules)
 
-        with patch.object(pipeline, "_execute_agent_mode") as mock_agent_exec:
+        with (
+            patch.object(pipeline, "route_query", new_callable=AsyncMock) as mock_route,
+            patch.object(pipeline, "_execute_agent_mode") as mock_agent_exec,
+        ):
+            mock_route.return_value = RouteDecision(should_continue=True, metadata={})
             mock_agent_exec.return_value = {
                 "answer": "Agent 답변",
                 "sources": [],
@@ -277,7 +290,28 @@ class TestExecute:
             )
 
         assert result["answer"] == "Agent 답변"
+        mock_route.assert_awaited_once()
         mock_agent_exec.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_execute_agent_mode_blocked_never_enters_agent(
+        self, mock_config, mock_modules
+    ) -> None:
+        mock_modules["agent_orchestrator"] = AsyncMock()
+        pipeline = RAGPipeline(config=mock_config, **mock_modules)
+        blocked = pipeline._build_blocked_decision(
+            "차단 질문", time.time(), {"route": "blocked"}, None, "rule_based"
+        )
+        with (
+            patch.object(pipeline, "route_query", new_callable=AsyncMock) as mock_route,
+            patch.object(pipeline, "_execute_agent_mode") as mock_agent_exec,
+        ):
+            mock_route.return_value = blocked
+            result = await pipeline.execute("차단 질문", "test", {"use_agent": True})
+
+        assert result["answer"] == pipeline._DEFAULT_BLOCKED_ANSWER
+        mock_route.assert_awaited_once()
+        mock_agent_exec.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_execute_grok_answer_mode_bypasses_local_pipeline(
@@ -546,6 +580,47 @@ class TestRouteQuery:
         return RAGPipeline(config=mock_config, **mock_modules)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("route", "answer", "should_continue"),
+        [
+            ("blocked", "규칙 차단 답변", False),
+            ("blocked", None, False),
+            ("rag", None, True),
+        ],
+        ids=[
+            "test_route_rule_based_blocked_stops_pipeline",
+            "test_route_rule_based_blocked_without_response_uses_default",
+            "test_route_rule_based_rag_still_continues",
+        ],
+    )
+    async def test_rule_based_route_decision(
+        self, pipeline: RAGPipeline, route: str, answer: str | None,
+        should_continue: bool,
+    ) -> None:
+        match = SimpleNamespace(
+            route=route, direct_answer=answer, intent="test", domain="general",
+            confidence=1.0, rule_name="security",
+        )
+        pipeline.rule_based_router = MagicMock()
+        pipeline.rule_based_router.check_rules = AsyncMock(return_value=match)
+        pipeline.query_router.enabled = True
+        pipeline.query_router.analyze_and_route = AsyncMock()
+
+        decision = await pipeline.route_query("차단 질문", "test", time.time())
+
+        assert decision.should_continue is should_continue
+        if route == "blocked":
+            assert decision.immediate_response is not None
+            assert decision.immediate_response["answer"] == (
+                answer or pipeline._DEFAULT_BLOCKED_ANSWER
+            )
+            assert decision.immediate_response["search_count"] == 0
+            assert decision.immediate_response["model_info"]["provider"] == "rule_based"
+        else:
+            assert decision.immediate_response is None
+        pipeline.query_router.analyze_and_route.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_route_to_rag_with_disabled_router(
         self, pipeline: RAGPipeline
     ) -> None:
@@ -667,8 +742,15 @@ class TestRouteQuery:
         assert decision.should_continue is True
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("configured_answer", "expected_answer"),
+        [
+            ("", "죄송합니다. 해당 질문은 처리할 수 없습니다."),
+            ("설정된 차단 답변", "설정된 차단 답변"),
+        ],
+    )
     async def test_route_llm_blocked(
-        self, mock_config, mock_modules
+        self, mock_config, mock_modules, configured_answer, expected_answer
     ) -> None:
         """
         LLM 라우터가 "blocked" 라우트 반환
@@ -702,6 +784,7 @@ class TestRouteQuery:
             should_call_rag=False,
             should_block=True,
             notes="부적절한 질문입니다",
+            direct_answer=configured_answer,
         )
         mock_query_router.analyze_and_route = AsyncMock(
             return_value=(mock_profile, mock_routing)
@@ -723,8 +806,57 @@ class TestRouteQuery:
         # 검증: blocked 라우트 시 즉시 응답
         assert decision.should_continue is False
         assert decision.immediate_response is not None
-        assert decision.immediate_response["answer"] == "죄송합니다. 해당 질문은 처리할 수 없습니다."
+        assert decision.immediate_response["answer"] == expected_answer
         assert decision.metadata.get("llm_route") == "blocked"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("answer", "should_continue"),
+        [("안녕하세요!", False), ("", True)],
+        ids=["answer-skips-rag", "empty-answer-fails-open"],
+    )
+    async def test_route_llm_direct_answer(
+        self, pipeline: RAGPipeline, answer: str, should_continue: bool
+    ) -> None:
+        from app.modules.core.routing.llm_query_router import (
+            QueryComplexity,
+            QueryProfile,
+            RoutingDecision,
+            SearchIntent,
+        )
+
+        profile = QueryProfile(
+            original_query="안녕",
+            intent=SearchIntent.CHITCHAT,
+            domain="chitchat",
+            complexity=QueryComplexity.SIMPLE,
+        )
+        routing = RoutingDecision(
+            primary_route="direct_answer",
+            confidence=0.95,
+            should_call_rag=False,
+            should_block=False,
+            direct_answer=answer,
+        )
+        pipeline.rule_based_router = MagicMock()
+        pipeline.rule_based_router.check_rules = AsyncMock(return_value=None)
+        pipeline.query_router.enabled = True
+        pipeline.query_router.analyze_and_route = AsyncMock(
+            return_value=(profile, routing)
+        )
+
+        decision = await pipeline.route_query("안녕", "test", time.time())
+
+        pipeline.query_router.analyze_and_route.assert_awaited_once()
+        assert decision.should_continue is should_continue
+        assert decision.metadata["llm_route"] == "direct_answer"
+        if should_continue:
+            assert decision.immediate_response is None
+        else:
+            assert decision.immediate_response is not None
+            assert decision.immediate_response["answer"] == answer
+            assert decision.immediate_response["search_count"] == 0
+            assert decision.immediate_response["model_info"]["provider"] == "query_router"
 
     @pytest.mark.asyncio
     async def test_route_lazy_creates_router_via_shared_helper(
@@ -1157,8 +1289,9 @@ class TestGenerateAnswerEdgeCases:
     """generate_answer 메서드 추가 테스트 (에지 케이스)"""
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("sql_context", [None, "조회 결과"])
     async def test_generate_no_generation_module(
-        self, mock_config: dict[str, Any], mock_modules: dict[str, Any]
+        self, mock_config: dict[str, Any], mock_modules: dict[str, Any], sql_context: str | None
     ) -> None:
         """
         Generation Module 없음 에러
@@ -1176,9 +1309,9 @@ class TestGenerateAnswerEdgeCases:
 
         result = await pipeline.generate_answer(
             message="테스트 질문",
-            ranked_results=[],
+            ranked_results=[{"content": "검색 후보"}],
             context=None,
-            options={},
+            options={"sql_context": sql_context},
         )
 
         # 검증: 에러 메시지 반환
@@ -1187,6 +1320,29 @@ class TestGenerateAnswerEdgeCases:
         assert result.tokens_used == 0
         assert result.model_used == "none"
         assert result.provider == "none"
+        assert result.citations == (None if sql_context else [])
+        assert result.citation_status == (None if sql_context else "error")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("sql_context", [None, "조회 결과"])
+    async def test_open_breaker_keeps_fallback_answer_without_document_citations(
+        self, mock_config: dict[str, Any], mock_modules: dict[str, Any], sql_context: str | None
+    ) -> None:
+        from app.lib.circuit_breaker import CircuitBreakerOpenError
+
+        breaker = mock_modules["circuit_breaker_factory"].get.return_value
+        breaker.call = AsyncMock(side_effect=CircuitBreakerOpenError("open"))
+        generation = AsyncMock()
+        mock_modules["generation_module"] = generation
+        pipeline = RAGPipeline(config=mock_config, **mock_modules)
+        result = await pipeline.generate_answer(
+            "질문", [{"content": "확인된 원문"}], None, {"sql_context": sql_context}
+        )
+        generation.generate_answer.assert_not_awaited()
+        assert "확인된 원문" in result.answer
+        assert result.provider == "fallback" and result.tokens_used == 0
+        assert result.citations == (None if sql_context else [])
+        assert result.citation_status == (None if sql_context else "error")
 
     @pytest.mark.asyncio
     async def test_generate_document_injection_detected(
@@ -1240,7 +1396,10 @@ class TestGenerateAnswerEdgeCases:
 
         pipeline = RAGPipeline(config=mock_config, **mock_modules)
 
-        with patch("app.api.services.rag_pipeline.validate_document", side_effect=mock_validate):
+        with patch(
+            "app.api.services.pipeline.generation_stage.validate_document",
+            side_effect=mock_validate,
+        ):
             await pipeline.generate_answer(
                 message="테스트 질문",
                 ranked_results=[safe_doc, malicious_doc],  # type: ignore
@@ -1996,6 +2155,18 @@ class TestFormatSources:
         assert sources.count == 0
         assert sources.sources == []
 
+    def test_relevance_unit_preserves_raw_wire_values_and_subpercent_scores(self, pipeline: RAGPipeline) -> None:
+        scale = pipeline.score_normalizer.config
+        raw = 0.005 * scale.default_weight_sum / (scale.rrf_k + 1)
+        docs = [{"content": "원문", "score": raw}, {"content": "0점", "score": 0}, {"content": "점수 없음"}]
+        normalized, zero, missing = pipeline.format_sources(docs).sources
+        assert (normalized.relevance, normalized.score, normalized.relevance_unit) == (0.5, 0.5, "percent")
+        assert (zero.relevance, zero.relevance_unit) == (0.0, "percent")
+        assert (missing.relevance, missing.relevance_unit) == (0.0, "unavailable")
+        scale.enabled = False
+        raw_source = pipeline.format_sources(docs[:1]).sources[0]
+        assert (raw_source.relevance, raw_source.score, raw_source.relevance_unit) == (raw, raw, "raw")
+
     def test_format_sources_with_documents(self, pipeline: RAGPipeline) -> None:
         """
         문서 리스트를 Source 객체로 변환
@@ -2109,6 +2280,7 @@ class TestFormatSources:
         assert sources[0].document == "collections://collection_1/files/file_1"
         assert sources[0].source_uri == "collections://collection_1/files/file_1"
         assert sources[0].source_type == "grok"
+        assert sources[0].relevance_unit == "unavailable"
         assert sources[0].additional_metadata["citation"] == (
             "collections://collection_1/files/file_1"
         )
@@ -2138,6 +2310,7 @@ class TestFormatSources:
         assert source.document_id == "row-1"
         assert source.source_id == "sql:row-1:na:3"
         assert source.score == 100.0
+        assert source.relevance_unit == "percent"
         assert source.metadata["category"] == "billing"
         assert source.sql_query == "SELECT * FROM plans"
 
@@ -2192,11 +2365,60 @@ class TestBuildResult:
 
 
 class TestExecuteAgentMode:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("privacy", [True, False])
+    async def test_agent_answer_uses_the_configured_privacy_mask_before_session_storage(
+        self, mock_config, mock_modules, privacy
+    ) -> None:
+        from app.modules.core.privacy.masker import PrivacyMasker
+
+        phone = "010-1234-6789"
+        agent = AsyncMock()
+        agent.run.return_value = SimpleNamespace(answer=phone, sources=[{"document_id": "public-file", "source_id": phone}],
+            success=True, steps_taken=1, total_time=.1, tools_used=["search_weaviate"], stop_reason="completed",
+            grounding_status="verified_quotes")
+        mock_modules["agent_orchestrator"] = agent
+        pipeline = RAGPipeline(config=mock_config, **mock_modules)
+        masker = PrivacyMasker()
+        pipeline.privacy_masker = masker if privacy else None
+        result = await pipeline._execute_agent_mode(message="연락처?", session_id="test", start_time=time.time())
+        assert result["answer"] == (masker.mask_text(phone) if privacy else phone)
+        assert result["sources"][0].document_id == "public-file"
+        assert result["sources"][0].source_id != phone
+
     """_execute_agent_mode 메서드 테스트"""
 
     @pytest.mark.asyncio
-    async def test_execute_agent_mode_success(
+    async def test_execute_agent_mode_reports_real_tokens(
         self, mock_config, mock_modules
+    ) -> None:
+        mock_agent_result = MagicMock(
+            success=True,
+            answer="Agent answer",
+            sources=[],
+            steps_taken=1,
+            tools_used=[],
+            total_time=0.1,
+        )
+
+        async def run_agent(**_kwargs: Any) -> MagicMock:
+            ledger = get_current_ledger()
+            assert ledger is not None
+            ledger.add(total_tokens=42)
+            return mock_agent_result
+
+        mock_modules["agent_orchestrator"] = MagicMock(run=AsyncMock(side_effect=run_agent))
+        pipeline = RAGPipeline(config=mock_config, **mock_modules)
+
+        result = await pipeline._execute_agent_mode("question", "session", time.time())
+
+        assert result["tokens_used"] == 42
+        assert get_current_ledger() is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("mask_quote", [False, True])
+    async def test_execute_agent_mode_success(
+        self, mock_config, mock_modules, mask_quote
     ) -> None:
         """
         Agent 모드 실행 성공
@@ -2209,7 +2431,14 @@ class TestExecuteAgentMode:
         mock_agent_result = MagicMock()
         mock_agent_result.success = True
         mock_agent_result.answer = "Agent 답변"
-        mock_agent_result.sources = [{"title": "Agent 문서"}]
+        mock_agent_result.grounding_status = "verified_quotes"
+        mock_agent_result.sources = [
+            {"title": "Agent 문서", "relevance": 0.8, "cited_sentences": ["Agent 답변입니다."],
+             "quote_start": 10, "answer_start": 10, "answer_end": 18, "quote_end": 22},
+            {"title": "순위 점수", "score": 0.016, "cited_sentences": ["관련 설명"],
+             "quote_start": 0, "answer_start": 0, "answer_end": 2, "quote_end": 5},
+            {"title": "점수 없음"},
+        ]
         mock_agent_result.steps_taken = 3
         mock_agent_result.tools_used = ["search_weaviate"]
         mock_agent_result.total_time = 2.5
@@ -2217,6 +2446,11 @@ class TestExecuteAgentMode:
 
         mock_modules["agent_orchestrator"] = mock_agent
         pipeline = RAGPipeline(config=mock_config, **mock_modules)
+        if mask_quote:
+            masker = MagicMock()
+            masker.mask_filename.side_effect = str
+            masker.mask_text.side_effect = lambda text: text.replace("Agent 답변", "[가림]")
+            pipeline.privacy_masker = masker
 
         result = await pipeline._execute_agent_mode(
             message="복잡한 질문",
@@ -2224,7 +2458,20 @@ class TestExecuteAgentMode:
             start_time=time.time(),
         )
 
-        assert result["answer"] == "Agent 답변"
+        assert result["answer"] == ("[가림]" if mask_quote else "Agent 답변")
+        assert [(source.relevance, source.relevance_unit) for source in result["sources"]] == [
+            (0.8, "fraction"), (0.016, "raw"), (0.0, "unavailable"),
+        ]
+        expected = {
+            "cited_sentences": ["Agent 답변입니다."], "quote_start": 10, "answer_start": 10,
+            "answer_end": 18, "quote_end": 22, "offset_basis": "retrieved_chunk",
+            "offset_unit": "unicode_codepoint",
+        }
+        if mask_quote:
+            expected = {"cited_sentences": ["[가림]입니다."]}
+        assert result["sources"][0].additional_metadata == expected
+        assert result["sources"][1].additional_metadata == {"cited_sentences": ["관련 설명"]}
+        assert result["sources"][2].additional_metadata == {}
         assert result["metadata"]["mode"] == "agent"
         assert result["metadata"]["steps_taken"] == 3
 

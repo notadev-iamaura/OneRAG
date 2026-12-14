@@ -24,6 +24,7 @@ from fastapi.responses import StreamingResponse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
+from ...lib.admin_ai_settings_store import get_active_generation_override
 from ...lib.auth import (
     create_upload_access_token,
     create_websocket_session_token,
@@ -41,7 +42,6 @@ from ...lib.errors import (
     wrap_exception,
 )
 from ...lib.logger import get_logger
-from ..admin_ai_settings_store import get_active_generation_override
 from ..analytics_event_store import get_analytics_event_store
 from ..schemas.chat_schemas import (
     ChatHistoryResponse,
@@ -55,6 +55,7 @@ from ..schemas.chat_schemas import (
 from ..schemas.feedback import FeedbackRequest, FeedbackResponse
 from ..schemas.streaming import StreamChatRequest, StreamErrorEvent
 from ..services.chat_service import ChatService
+from ..services.source_contract import public_history_message
 
 logger = get_logger(__name__)
 router = APIRouter(tags=["Chat"])
@@ -295,7 +296,8 @@ async def chat(
             {
                 "tokens_used": rag_result["tokens_used"],
                 "processing_time": time.time() - start_time,
-                "sources": rag_result["sources"],
+                "sources": rag_result.get("cited_sources", rag_result["sources"]),
+                "retrieved_sources": rag_result["sources"],
                 "topic": rag_result["topic"],
                 "model_info": rag_result.get("model_info"),
                 "message_id": message_id,
@@ -312,18 +314,30 @@ async def chat(
             processing_time=time.time() - start_time,
         )
         # Self-RAG 메타데이터는 model_info에 포함되어 있음
+        model_info = rag_result.get("model_info") or {}
         self_rag_metadata = None
-        if rag_result.get("model_info", {}).get("self_rag_applied"):
+        if model_info.get("self_rag_applied"):
             self_rag_metadata = {
                 "used_self_rag": True,
-                "complexity_score": rag_result["model_info"].get("complexity_score"),
-                "initial_quality": rag_result["model_info"].get("initial_quality"),
-                "final_quality": rag_result["model_info"].get("final_quality"),
-                "regenerated": rag_result["model_info"].get("self_rag_regenerated", False),
+                "complexity_score": model_info.get("complexity_score"),
+                "initial_quality": model_info.get("initial_quality"),
+                "final_quality": model_info.get("final_quality"),
+                "regenerated": model_info.get("self_rag_regenerated", False),
+                "outcome": model_info.get("self_rag_outcome"),
+                "eval_status": model_info.get("self_rag_eval_status"),
+                "final_eval_status": model_info.get("self_rag_final_eval_status"),
+                "rollback_reason": model_info.get("self_rag_rollback_reason"),
             }
 
         # ⭐ 품질 메타데이터 구성 (Self-RAG Phase 3.1)
         metadata: dict[str, Any] = {"total_time": time.time() - start_time}
+        if rag_result.get("grounding_status"):
+            metadata["grounding_status"] = rag_result["grounding_status"]
+        agent_metadata = rag_result.get("metadata") or {}
+        if agent_metadata.get("mode") == "agent":
+            for key in ("mode", "stop_reason", "grounding_status", "steps_taken", "tools_used", "success"):
+                if key in agent_metadata:
+                    metadata[key] = agent_metadata[key]
 
         # Self-RAG 품질 점수가 있는 경우 quality 객체 추가
         quality_score = rag_result.get("quality_score")
@@ -331,10 +345,11 @@ async def chat(
             quality_metadata = {
                 "score": round(quality_score, 2),
                 "confidence": _get_confidence_level(quality_score),
-                "self_rag_applied": rag_result.get("model_info", {}).get(
-                    "self_rag_applied", False
-                ),
+                "self_rag_applied": model_info.get("self_rag_applied", False),
             }
+            outcome = model_info.get("self_rag_outcome")
+            if outcome:
+                quality_metadata["status"] = outcome
 
             # 저품질 거부 사유가 있으면 추가
             refusal_reason = rag_result.get("refusal_reason")
@@ -346,6 +361,7 @@ async def chat(
         response = ChatResponse(
             answer=rag_result["answer"],
             sources=rag_result["sources"],
+            cited_sources=rag_result.get("cited_sources"),
             session_id=session_id,
             message_id=message_id,
             processing_time=time.time() - start_time,
@@ -567,7 +583,11 @@ async def get_chat_history(
         history = await session_module.get_chat_history(session_id)
         start = offset
         end = start + limit
-        paginated_messages = history["messages"][start:end]
+        masker = chat_service.rag_pipeline.privacy_masker
+        paginated_messages = [
+            public_history_message(row, masker.mask_text if masker else None)
+            for row in history["messages"][start:end]
+        ]
         return ChatHistoryResponse(
             session_id=session_id,
             messages=paginated_messages,
