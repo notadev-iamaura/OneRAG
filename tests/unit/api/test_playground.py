@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.api import playground
 from app.lib import auth
 from app.lib.request_cost import get_current_ledger
+from app.middleware.rate_limiter import RateLimiter, RateLimitMiddleware
 from scripts.playground_server import make_app
 
 TEST_KEY = "only-a-local-test-fixture"
@@ -31,6 +32,7 @@ def body(*models: str) -> dict[str, Any]:
 def server(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     app = FastAPI()
     app.include_router(playground.router)
+    app.add_middleware(RateLimitMiddleware, rate_limiter=RateLimiter())
     monkeypatch.setattr(auth, "get_api_key_auth", lambda: SimpleNamespace(api_key=TEST_KEY))
     monkeypatch.setattr(playground, "_factory", None)
     monkeypatch.setattr(playground, "_config", {})
@@ -109,6 +111,7 @@ def test_each_provider_uses_selected_reader(
     assert bad.status_code == 422 and not calls
     response = server.post(PREFIX + "models", headers=HEADERS, json=body(identifier))
     result = response.json()["results"][0]
+    assert len(calls) == 1
     assert calls[0][0] == model and "manual" not in calls[0][1]
     assert result["summary"]["tokens"] == 20
     assert result["summary"]["cost"] == pytest.approx(0.00004)
@@ -154,3 +157,12 @@ async def test_readme_v1_authentication_contract(monkeypatch: pytest.MonkeyPatch
             await sdk.models.list()
         result = await sdk.with_options(default_headers=HEADERS).models.list()
         assert any(m.id == "gemini" for m in result.data)
+
+
+def test_compare_uses_the_ip_limit_without_replaying_post_data() -> None:
+    app = FastAPI()
+    app.include_router(playground.router)
+    app.add_middleware(RateLimitMiddleware, rate_limiter=RateLimiter(ip_limit=1))
+    client = TestClient(app, client=("192.0.2.5", 5401))
+    assert client.post(PREFIX + "compare", json=body("extract")).status_code == 200
+    assert client.post(PREFIX + "compare", json=body("extract")).status_code == 429
