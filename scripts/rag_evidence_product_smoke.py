@@ -205,7 +205,9 @@ def verify_response(body: Row, http_status: int, hits: list[Row], hooks: list[Ro
     return {"status": status, "source_count": len(sources)}
 
 
-async def exercise(reader: Row, hook: str, model: Any, retriever: Any, include_fault: bool) -> Row:
+@asynccontextmanager
+async def chat_client(reader: Row, model: Any, retriever: Any) -> AsyncIterator[tuple[Any, TraceSearch, MemorySession]]:
+    """Exercise the real /chat router, service, agent and tools with local-only dependencies."""
     import httpx
     from fastapi import FastAPI
     from starlette.config import Config
@@ -224,7 +226,6 @@ async def exercise(reader: Row, hook: str, model: Any, retriever: Any, include_f
     config["mcp"]["agent"]["extractive_reader"] = reader
     server = ToolFactory.create(config)
     await server.initialize()
-    results = []
     try:
         session = MemorySession()
         agent = AgentFactory.create(config, model, server)
@@ -236,30 +237,36 @@ async def exercise(reader: Row, hook: str, model: Any, retriever: Any, include_f
         api = FastAPI()
         api.include_router(chat_router.router)
         with (patch.object(chat_router, "chat_service", service),
-              patch.object(chat_router, "_record_chat_analytics", return_value=None),
-              observe(hook) as (events, source_sha)):
+              patch.object(chat_router, "_record_chat_analytics", return_value=None)):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api), base_url="http://test") as client:
-                cases = [(ANSWER_QUERY, "answered"), (NO_ANSWER_QUERY, "abstained")]
-                if include_fault:
-                    cases.append((ANSWER_QUERY, "error"))
-                for q, expected in cases:
-                    start, event_start = len(observed.calls), len(events)
-                    if isinstance(model, RecordedModel):
-                        model.force_error = expected == "error"
-                    response = await client.post("/chat", json={"message": q, "use_agent": True})
-                    hits, calls = observed.calls[start:], events[event_start:]
-                    row: Row = {"expected": expected, "http_status": response.status_code, "calls": calls,
-                                "retrieved_ids": [b["ids"] for b in hits]}
-                    try:
-                        body = response.json()
-                        row["actual"] = verify_response(body, response.status_code, hits, calls, q, expected)
-                        if session.messages[body["session_id"]] != [{"user": q, "assistant": body["answer"]}]:
-                            raise ValueError("The session does not contain exactly the returned exchange")
-                    except (ValueError, KeyError, TypeError) as exc:
-                        row["error"] = str(exc)
-                    results.append(row)
+                yield client, observed, session
     finally:
         await server.shutdown()
+
+
+async def exercise(reader: Row, hook: str, model: Any, retriever: Any, include_fault: bool) -> Row:
+    results = []
+    async with chat_client(reader, model, retriever) as (client, observed, session):
+        with observe(hook) as (events, source_sha):
+            cases = [(ANSWER_QUERY, "answered"), (NO_ANSWER_QUERY, "abstained")]
+            if include_fault:
+                cases.append((ANSWER_QUERY, "error"))
+            for q, expected in cases:
+                start, event_start = len(observed.calls), len(events)
+                if isinstance(model, RecordedModel):
+                    model.force_error = expected == "error"
+                response = await client.post("/chat", json={"message": q, "use_agent": True})
+                hits, calls = observed.calls[start:], events[event_start:]
+                row: Row = {"expected": expected, "http_status": response.status_code, "calls": calls,
+                            "retrieved_ids": [b["ids"] for b in hits]}
+                try:
+                    body = response.json()
+                    row["actual"] = verify_response(body, response.status_code, hits, calls, q, expected)
+                    if session.messages[body["session_id"]] != [{"user": q, "assistant": body["answer"]}]:
+                        raise ValueError("The session does not contain exactly the returned exchange")
+                except (ValueError, KeyError, TypeError) as exc:
+                    row["error"] = str(exc)
+                results.append(row)
     return {"passed": all("error" not in r for r in results), "hook": hook, "hook_source_sha256": source_sha, "rows": results}
 
 

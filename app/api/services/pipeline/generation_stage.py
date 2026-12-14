@@ -370,6 +370,7 @@ class GenerationStageMixin(PipelineStateBase):
 
             # Source 객체 변환 (Agent sources는 dict 형태일 수 있음)
             formatted_sources = []
+            citation_lost = False
             for idx, source in enumerate(agent_result.sources or []):
                 if isinstance(source, dict):
                     document = source.get("source", source.get("title", f"Source {idx + 1}"))
@@ -403,6 +404,11 @@ class GenerationStageMixin(PipelineStateBase):
                     )
                     # Keep offsets relative to the retrieved chunk when the public quote is intact.
                     citation = source_data["additional_metadata"]
+                    # A filtered quote cannot support a "verified" public answer.
+                    if (agent_result.grounding_status == "verified_quotes" and excerpts
+                            and len(citation.get("cited_sentences", [])) != len(excerpts)):
+                        citation_lost = True
+                        break
                     offsets = [source.get(k) for k in ("quote_start", "answer_start", "answer_end", "quote_end")]
                     if (agent_result.grounding_status == "verified_quotes" and len(excerpts) == 1
                             and citation.get("cited_sentences") == source.get("cited_sentences")
@@ -418,10 +424,16 @@ class GenerationStageMixin(PipelineStateBase):
                     # 이미 Source 객체인 경우 그대로 사용
                     formatted_sources.append(source)
 
+            if citation_lost:
+                formatted_sources = []
+                answer = self.hallucination_gate_no_answer_message
+            else:
+                answer = self.privacy_masker.mask_text(agent_result.answer) if self.privacy_masker else agent_result.answer
+
             result: RAGResultDict = cast(
                 RAGResultDict,
                 {
-                    "answer": self.privacy_masker.mask_text(agent_result.answer) if self.privacy_masker else agent_result.answer,
+                    "answer": answer,
                     "sources": formatted_sources,
                     "tokens_used": request_ledger.total_tokens,
                     "topic": self.extract_topic_func(message),
@@ -437,10 +449,10 @@ class GenerationStageMixin(PipelineStateBase):
                         "mode": "agent",
                         "steps_taken": agent_result.steps_taken,
                         "tools_used": agent_result.tools_used,
-                        "stop_reason": agent_result.stop_reason,
-                        "grounding_status": agent_result.grounding_status,
+                        "stop_reason": "error" if citation_lost else agent_result.stop_reason,
+                        "grounding_status": "invalid_citation" if citation_lost else agent_result.grounding_status,
                         "total_time": agent_result.total_time,
-                        "success": agent_result.success,
+                        "success": agent_result.success and not citation_lost,
                     },
                 },
             )

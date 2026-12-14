@@ -2366,6 +2366,23 @@ class TestBuildResult:
 
 class TestExecuteAgentMode:
     @pytest.mark.asyncio
+    async def test_filtered_citation_cannot_be_reported_as_verified(
+        self, mock_config, mock_modules
+    ) -> None:
+        agent = AsyncMock()
+        agent.run.return_value = SimpleNamespace(
+            answer="서울", sources=[{"title": "문서", "cited_sentences": ["서울 /srv/private.pdf"]}],
+            success=True, steps_taken=1, total_time=.1, tools_used=["search_weaviate"],
+            stop_reason="completed", grounding_status="verified_quotes",
+        )
+        mock_modules["agent_orchestrator"] = agent
+        pipeline = RAGPipeline(config=mock_config, **mock_modules)
+        result = await pipeline._execute_agent_mode("도시?", "test", time.time())
+        assert result["metadata"]["grounding_status"] == "invalid_citation"
+        assert result["metadata"]["success"] is False
+        assert not result["sources"] and "서울" not in result["answer"]
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("privacy", [True, False])
     async def test_agent_answer_uses_the_configured_privacy_mask_before_session_storage(
         self, mock_config, mock_modules, privacy

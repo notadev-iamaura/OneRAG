@@ -1,0 +1,94 @@
+"""Rebuild the locked Korean /chat evaluation inputs from two pinned public tables."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from scripts import rag_evidence_holdouts as holdouts
+from scripts import rag_evidence_holdouts_verify as audit
+from scripts import rag_growth_tydi_ko as td
+from scripts.rag_growth_prepare import digest, parquet_rows
+from scripts.rag_growth_tydi_ko_transfer_panels import qid
+
+Row = dict[str, Any]
+LOCK = Path(__file__).resolve().parents[1] / "docs/release-readiness/rag-chat-holdout.json"
+
+
+def _klue(rows: list[Row], spec: Row) -> Row:
+    by_id = {r["guid"]: r for r in rows}
+    articles = {digest(r["context"])[:20]: r for r in rows}
+    corpus = [
+        {"id": key, "title": articles[key]["title"], "content": articles[key]["context"]}
+        for key in spec["documents"]
+    ]
+    questions, labels = [], []
+    for key in spec["questions"]:
+        row = by_id[key]
+        questions.append({"id": key, "question": row["question"]})
+        spans = []
+        if not row["is_impossible"]:
+            answers = row["answers"]
+            for start, text in zip(answers["answer_start"], answers["text"], strict=True):
+                span = {"start": start, "end": start + len(text), "text": text}
+                if (
+                    text
+                    and start >= 0
+                    and row["context"].startswith(text, start)
+                    and span not in spans
+                ):
+                    spans.append(span)
+        labels.append(
+            {
+                "id": key,
+                "answerable": not row["is_impossible"],
+                "source_id": digest(row["context"])[:20],
+                "spans": spans,
+                "answers": sorted({s["text"] for s in spans}),
+            }
+        )
+    audit.labels_klue(questions, labels, corpus, rows)
+    return {"corpus": corpus, "questions": questions, "labels": labels}
+
+
+def _tydi(rows: list[Row], spec: Row) -> Row:
+    by_id = {qid(r): r for r in rows}
+    articles = {td.fingerprint(r["document_plaintext"]): r for r in rows}
+    asked = {td.fingerprint(by_id[k]["document_plaintext"]): k for k in spec["questions"]}
+    corpus, questions, labels, members = [], [], [], []
+    for key in spec["documents"]:
+        docs, _ = td.passages(articles[key], None)
+        corpus.extend(docs)
+        members.append(
+            {
+                "role": "question" if key in asked else "background",
+                "case_id": asked.get(key),
+                "article_hash": key,
+            }
+        )
+    corpus.sort(key=lambda d: d["id"])
+    for key in spec["questions"]:
+        row = by_id[key]
+        agreement = td.consensus(row["annotations"])
+        if agreement is None:
+            raise ValueError("Disputed TyDi annotation")
+        _, label = td.passages(row, agreement[1])
+        questions.append({"id": key, "question": row["question_text"]})
+        labels.append({"id": key, **label})
+    audit.labels_tydi(questions, labels, corpus, {"articles": members}, rows)
+    return {"corpus": corpus, "questions": questions, "labels": labels}
+
+
+def rebuild(dataset: str, source: Path) -> Row:
+    """Never silently replace examples or change the evaluation denominator."""
+    spec = json.loads(LOCK.read_bytes())["panels"][dataset]
+    if dataset == "klue":
+        panel = _klue(parquet_rows(source, td.TRAIN_SHA256), spec)
+    elif dataset == "tydi":
+        panel = _tydi(holdouts.rows_ko(source, td.PARQUET_SHA), spec)
+    else:
+        raise ValueError("Unknown corpus")
+    if td.sha(td.encode(panel)) != spec["fingerprint"]:
+        raise ValueError("The reconstructed corpus, questions or labels have changed")
+    return panel

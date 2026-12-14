@@ -164,3 +164,15 @@ def test_live_stream_and_rest_share_safe_identity_without_inventing_a_file_handl
     safe = normalize_source_payload(sequence_id=0, source_type="rag", relevance=0, content_preview="",
                                     document_id="public-file", metadata={"source_id": "public-chunk"})
     assert (safe["document_id"], safe["source_id"]) == ("public-file", "public-chunk")
+
+
+def test_literal_inline_closing_tags_are_only_accepted_in_citations() -> None:
+    excerpt = "공용어는 한국어</b>이며 <em>서류</em>도 한국어다."
+    for suffix in ("", " /srv/private.pdf", " 자료/비공개", " file:///secret", " </unknown>"):
+        text = excerpt + suffix
+        payload = normalize_source_payload(
+            sequence_id=0, source_type="agent", relevance=1.0, content_preview=text,
+            source_uri=text, additional_metadata={"cited_sentences": [text]},
+        )
+        assert payload["additional_metadata"].get("cited_sentences", []) == ([] if suffix else [text])
+        assert not payload["content_preview"] and payload["source_uri"] is None

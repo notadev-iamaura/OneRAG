@@ -98,7 +98,10 @@ def test_offset_quote_can_cross_sentences_and_keep_whitespace() -> None:
     assert KoreanSpanReader.choose([higher_rank, result], 2.0) == higher_rank
 
 
-def test_local_checkpoint_overflow_and_refusal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("segment_count", [1, 2])
+def test_local_checkpoint_overflow_and_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, segment_count: int
+) -> None:
     torch = pytest.importorskip("torch")
     tr = pytest.importorskip("transformers")
     vocab = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]", "뉴스", "대전", "역", ".", "?"]
@@ -106,7 +109,8 @@ def test_local_checkpoint_overflow_and_refusal(tmp_path: Path, monkeypatch: pyte
     tok = tr.BertTokenizerFast(vocab_file=str(tmp_path / "vocab.txt"), do_lower_case=False)
     tok.save_pretrained(tmp_path)
     model = tr.BertForQuestionAnswering(tr.BertConfig(
-        vocab_size=len(vocab), hidden_size=8, num_hidden_layers=1, num_attention_heads=1, intermediate_size=16
+        vocab_size=len(vocab), hidden_size=8, num_hidden_layers=1, num_attention_heads=1,
+        intermediate_size=16, type_vocab_size=segment_count,
     ))
     model.save_pretrained(tmp_path)
     (tmp_path / "reader_config.json").write_text(json.dumps({"max_length": 128, "threshold": 2}))
@@ -114,6 +118,7 @@ def test_local_checkpoint_overflow_and_refusal(tmp_path: Path, monkeypatch: pyte
 
     def logits(**inputs: Any) -> Any:
         # The same word occurs in the question and only in the last document window.
+        assert ("token_type_ids" in inputs) == (segment_count == 2)
         scores = (inputs["input_ids"] == vocab.index("대전")).float() * 7.
         return SimpleNamespace(start_logits=scores, end_logits=scores)
 

@@ -1,0 +1,238 @@
+"""Score two Korean document QA policies through the non-streaming /chat route."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import time
+from pathlib import Path
+from typing import Any
+
+from scripts.rag_chat_panels import LOCK, rebuild
+from scripts.rag_evidence_product_smoke import chat_client
+from scripts.rag_growth_ko_eval import checked_span, grade, write_new
+from scripts.rag_growth_local import Corpus, file_sha256
+from scripts.rag_growth_profile import EncoderOnly, PublicArticleRetriever
+from scripts.rag_growth_tydi_ko import encode, sha
+
+Row = dict[str, Any]
+POLICIES = ("original", "checked_korean_span")
+
+
+def response_row(body: Row, hit: Row, question: str, top_k: int) -> Row:
+    """Score only the answer and citation that made it into the HTTP response."""
+    metadata, sources = body["metadata"], body["sources"]
+    ids = hit["ids"]
+    if (
+        metadata["mode"] != "agent"
+        or metadata["success"] is not True
+        or "search_weaviate" not in metadata["tools_used"]
+        or hit["query"] != question
+        or not ids
+        or len(set(ids)) != len(ids)
+    ):
+        raise ValueError("The document search did not complete")
+    row = {"retrieved": ids[:top_k], "tool_retrieved": ids}
+    if (
+        metadata["grounding_status"] == "insufficient"
+        and sources == []
+        and body["answer"] == "근거 부족"
+    ):
+        return {**row, "status": "abstained"}
+    if (
+        metadata["grounding_status"] != "verified_quotes"
+        or not isinstance(sources, list)
+        or len(sources) != 1
+    ):
+        raise ValueError("Expected one verified source")
+    source = sources[0]
+    detail = source["additional_metadata"]
+    quotes = detail["cited_sentences"]
+    if (
+        detail["offset_basis"] != "retrieved_chunk"
+        or detail["offset_unit"] != "unicode_codepoint"
+        or not isinstance(quotes, list)
+        or len(quotes) != 1
+    ):
+        raise ValueError("Missing unambiguous original quote")
+    source_id = source["document_id"]
+    if source_id is None:
+        # A public corpus hash can resemble PII. Require an exact, unique match
+        # to the production opaque identifier for a hit in this very request.
+        from app.api.services.source_contract import public_source_identifier
+
+        public_id = source.get("source_id")
+        if not isinstance(public_id, str) or not public_id.startswith("ref_"):
+            raise ValueError("Missing source identifier")
+        (source_id,) = (
+            key
+            for key in ids[:top_k]
+            if key != public_id and public_source_identifier(key) == public_id
+        )
+    answer = {
+        **row,
+        "status": "answered",
+        "source_id": source_id,
+        "answer": body["answer"],
+        "start": detail["answer_start"],
+        "end": detail["answer_end"],
+        "quote": quotes[0],
+        "quote_start": detail["quote_start"],
+        "quote_end": detail["quote_end"],
+    }
+    if not checked_span(answer, hit["content"]):
+        raise ValueError("Answer or citation is not a span of a retrieved chunk")
+    return answer
+
+
+async def predict(reader: Row, retriever: Any, questions: list[Row]) -> list[Row]:
+    rows = []
+    async with chat_client(reader, EncoderOnly(), retriever) as (client, observed, session):
+        for item in questions:
+            question = item["question"]
+            observed.calls.clear()
+            started = time.monotonic()
+            try:
+                response = await client.post("/chat", json={"message": question, "use_agent": True})
+                response.raise_for_status()
+                body = response.json()
+                if session.messages[body["session_id"]] != [
+                    {"user": question, "assistant": body["answer"]}
+                ]:
+                    raise ValueError("Session and returned answer disagree")
+                (hit,) = observed.calls
+                row = response_row(body, hit, question, reader["top_k"])
+            except Exception as exc:
+                # Include errors in the denominator and keep raw questions out of the receipt.
+                ids = observed.calls[0]["ids"] if observed.calls else []
+                row = {
+                    "status": "error",
+                    "retrieved": [],
+                    "tool_retrieved": ids,
+                    "error": type(exc).__name__ if ids else "no_retrieval",
+                }
+            rows.append(
+                {
+                    "id": item["id"],
+                    **row,
+                    "latency_ms": round((time.monotonic() - started) * 1000, 2),
+                }
+            )
+            if len(rows) % 10 == 0:
+                print(reader["evidence_policy"], len(rows), "/", len(questions), flush=True)
+    return rows
+
+
+def paired_report(panel: Row, control: list[Row], candidate: list[Row]) -> Row:
+    ordered = [item["id"] for item in panel["questions"]]
+    if any([r["id"] for r in group] != ordered for group in (control, candidate)):
+        raise ValueError("Question order or count differs")
+    if any(
+        a["tool_retrieved"] != b["tool_retrieved"] for a, b in zip(control, candidate, strict=True)
+    ):
+        raise ValueError("The two arms did not receive identical retrieval results")
+    grades = [grade(rows, panel["labels"], panel["corpus"]) for rows in (control, candidate)]
+    old, new = grades
+    changes = {}
+    for key, positive in (("answerable", True), ("unanswerable", False)):
+        pairs = [
+            (a["correct"], b["correct"])
+            for a, b in zip(old["outcomes"], new["outcomes"], strict=True)
+            if a["answerable"] == positive
+        ]
+        changes[key] = {"gained": pairs.count((False, True)), "lost": pairs.count((True, False))}
+    return {
+        "counts": {k: len(v) for k, v in panel.items()},
+        "ranking_sha256": sha(encode([row["tool_retrieved"] for row in control])),
+        "baseline": old["summary"],
+        "candidate": new["summary"],
+        "changes": changes,
+        "no_retrieval": sum(not row["tool_retrieved"] for row in control),
+    }
+
+
+def model_files(directory: Path) -> dict[str, str]:
+    return {
+        f.name: file_sha256(f)
+        for f in sorted(directory.iterdir())
+        if f.is_file() and f.suffix in {".safetensors", ".json", ".model", ".txt"}
+    }
+
+
+async def run(args: argparse.Namespace) -> Row:
+    panel = rebuild(args.dataset, args.source)
+    docs = panel["corpus"]
+    models = {"reader": model_files(args.reader_dir), "verifier": model_files(args.verifier_dir)}
+    if args.dataset == "tydi":
+        from app.modules.core.retrieval.retrievers.korean_hybrid_passage import (
+            KoreanHybridPassageRetriever,
+        )
+
+        models["embedding"] = model_files(args.embedding_dir)
+        retriever = KoreanHybridPassageRetriever(docs, args.embedding_dir, device=args.device)
+        top_k = 3
+    else:
+        retriever = PublicArticleRetriever(Corpus(docs), {d["id"]: d["content"] for d in docs})
+        top_k = 1
+    reader = {
+        "implementation": "ko_encoder",
+        "device": args.device,
+        "top_k": top_k,
+        "model_dir": str(args.reader_dir.resolve()),
+        "sufficiency_model_dir": str(args.verifier_dir.resolve()),
+    }
+    arms = []
+    for policy in POLICIES:
+        rows = await predict({**reader, "evidence_policy": policy}, retriever, panel["questions"])
+        arms.append(rows)
+        if args.details:
+            write_new(args.details / f"{args.dataset}.{policy}.json", rows)
+    return {
+        "dataset": args.dataset,
+        "device": args.device,
+        "top_k": top_k,
+        "policies": list(POLICIES),
+        "weights": models,
+        "panel_sha256": sha(encode(panel)),
+        "lock_sha256": file_sha256(LOCK),
+        "benchmark_sha256": file_sha256(Path(__file__)),
+        **paired_report(panel, *arms),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", choices=("klue", "tydi"), required=True)
+    for key in ("source", "reader-dir", "verifier-dir", "output"):
+        parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--embedding-dir", type=Path)
+    parser.add_argument("--device", default="cpu", choices=("cpu", "mps", "cuda"))
+    parser.add_argument(
+        "--details", type=Path, help="Optional private directory for answers and excerpts"
+    )
+    args = parser.parse_args()
+    if args.dataset == "tydi" and not args.embedding_dir:
+        parser.error("Provide a local E5 directory for TyDi")
+    if args.output.exists() or (
+        args.details and any((args.details / f"{args.dataset}.{p}.json").exists() for p in POLICIES)
+    ):
+        parser.error("Choose new result paths")
+    os.environ.update(
+        ENVIRONMENT="test",
+        LANGFUSE_ENABLED="false",
+        PYTHON_DOTENV_DISABLED="1",
+        HF_HUB_OFFLINE="1",
+        TRANSFORMERS_OFFLINE="1",
+    )
+    report = asyncio.run(run(args))
+    write_new(args.output, report)
+    print(json.dumps(report["candidate"], indent=2))
+    if any(report[key]["statuses"].get("error", 0) for key in ("baseline", "candidate")):
+        return 2
+    return 0 if report["candidate"]["both_at_least_80"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

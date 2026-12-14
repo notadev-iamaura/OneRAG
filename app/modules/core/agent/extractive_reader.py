@@ -68,6 +68,10 @@ class ExtractiveReaderConfig:
             if (self.implementation != "generative" or not self.rescue_refusals
                     or self.sufficiency_threshold != 0. or self.rescue_span_threshold != 4.):
                 raise ValueError("Verified Korean evidence requires one article and the calibrated rescue profile")
+        elif self.evidence_policy == "checked_korean_span":
+            if (self.implementation != "ko_encoder" or not self.sufficiency_model_dir
+                    or not isfinite(self.rescue_span_threshold) or self.rescue_span_threshold <= 0):
+                raise ValueError("Checked Korean spans require a local verifier and a positive rescue margin")
         elif self.evidence_policy != "original":
             raise ValueError("Unknown evidence selection policy")
 
@@ -147,10 +151,62 @@ def _boundary_proposal(profile: ExtractiveReaderConfig, question: str, doc: dict
 _QUANTITY = re.compile(r"(?<![\d.,])(\d[\d,]*(?:\.\d+)?)\s*(퍼센트|%|개월|년|일|명|회|원|개|배)")
 
 
+def _quantities(text: str) -> set[tuple[str, str]]:
+    return {(n.replace(",", ""), "%" if unit == "퍼센트" else unit) for n, unit in _QUANTITY.findall(text)}
+
+
 def supported_quantities(question: str, quote: str) -> bool:
-    def quantities(text: str) -> set[tuple[str, str]]:
-        return {(n.replace(",", ""), "%" if unit == "퍼센트" else unit) for n, unit in _QUANTITY.findall(text)}
-    return quantities(question) <= quantities(quote)
+    return _quantities(question) <= _quantities(quote)
+
+
+def _quantity_conflict(question: str, quote: str) -> bool:
+    stated = _quantities(quote)
+    units = {unit for _, unit in stated}
+    return any(unit in units and (value, unit) not in stated for value, unit in _quantities(question))
+
+
+def _checked_korean_span(
+    profile: ExtractiveReaderConfig, question: str, documents: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """Check both passage and answer support. Never cite a cropped copy."""
+    with _inference_lock:
+        verifier = _load_sufficiency(profile.sufficiency_model_dir, profile.device)
+
+        def score(items: list[dict[str, Any]]) -> list[float]:
+            values: list[float] = verifier.scores(question, items)
+            if len(values) != len(items) or not all(isfinite(v) for v in values):
+                raise ValueError("Invalid passage support scores")
+            return values
+
+        support = score(documents)
+        index = max(range(len(documents)), key=support.__getitem__)
+        doc = documents[index]
+        span = _load_reader(profile).predict_span(question, [doc])
+        if span is None or not isfinite(span.score) or span.source_id != doc["id"]:
+            raise ValueError("Invalid local span prediction")
+        text = doc["content"]
+        if not (
+            0 <= span.quote_start <= span.start < span.end <= span.quote_end <= len(text)
+            and text[span.start:span.end] == span.answer
+            and text[span.quote_start:span.quote_end] == span.quote
+        ):
+            raise ValueError("Invalid local span offsets")
+
+        # Relevance alone cannot overrule an encoder preferring no answer.
+        if span.score <= 0 or _quantity_conflict(question, span.quote):
+            return None
+        if support[index] <= profile.sufficiency_threshold:
+            # The verifier sees only its first 512 tokens. A strong proposal can
+            # trigger one stricter check around the answer, including late text.
+            if span.score <= profile.rescue_span_threshold:
+                return None
+            window = text[max(0, span.start - 245):span.end + 135]
+            if window == text:
+                return None
+            local, = score([{**doc, "content": window}])
+            if local <= profile.sufficiency_threshold + 1.0:
+                return None
+        return dict(vars(span))
 
 
 class _CompletedResponse:
@@ -186,11 +242,13 @@ async def extract_from_sources(profile: ExtractiveReaderConfig, model: Any, ques
     documents = [{"id": ref, "title": source["title"], "content": body}
                  for ref, (source, body) in list(evidence.items())[:profile.top_k]]
     if (profile.sufficiency_model_dir and profile.implementation != "ko_multi_passage"
-            and not profile.rescue_refusals and documents):
+            and not profile.rescue_refusals and profile.evidence_policy == "original" and documents):
         documents = await asyncio.to_thread(_select_passage, profile, question, documents)
     if not documents:
         return None
-    if profile.evidence_policy == "verified_korean_spans":
+    if profile.evidence_policy == "checked_korean_span":
+        result = await asyncio.to_thread(_checked_korean_span, profile, question, documents)
+    elif profile.evidence_policy == "verified_korean_spans":
         result = await _read_verified_evidence(profile, model, question, documents[0])
     elif profile.implementation in {"generative", "en_generative"}:
         if profile.implementation == "en_generative":

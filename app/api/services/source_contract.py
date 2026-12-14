@@ -34,6 +34,8 @@ _SOURCE_URI_KEYS = (
     "citation",
 )
 _SOURCE_ID_KEYS = ("source_id", "citation_id", "id", "_id")
+# Only literal closing tags in quoted prose, never an exception for file/URI fields.
+_CITATION_FORMATTING = re.compile(r"</(?:b|i|strong|em)>", re.IGNORECASE | re.ASCII)
 # A measured rate in prose is allowed in excerpts, even though it contains "/".
 _MEASURED_RATE = re.compile(r"(?<![\w/])\d+(?:[.,]\d+)?\s*(?:mm|cm|km|m|g|kg|MB|GB)/(?:ms|s|min|h)(?![\w/])")
 _PUBLIC_WEB_LINK = re.compile(r"""https?://[^\s<>"']+""", re.IGNORECASE)
@@ -117,12 +119,14 @@ def _public_text_value(value: Any | None) -> str | None:
     return str(value)
 
 
-def _public_excerpt(text: str) -> str:
+def _public_excerpt(text: str, *, citation: bool = False) -> str:
     if _LOCAL_WINDOWS_PATH.search(text):
         return ""
     if "/" in text:
         # A public link elsewhere in a sentence cannot make a private path publishable.
         remainder = _MEASURED_RATE.sub("", _PUBLIC_WEB_LINK.sub("", text))
+        if citation:
+            remainder = _CITATION_FORMATTING.sub("", remainder)
         if "/" in remainder:
             return ""
     return text
@@ -171,7 +175,7 @@ def _compact_additional_metadata(value: Any, mask_text: TextMask | None = None) 
                 continue
             if key == "cited_sentences" and isinstance(item, list):
                 excerpts = [mask_text(safe) if mask_text else safe for text in item
-                            if isinstance(text, str) and (safe := _public_excerpt(text))]
+                            if isinstance(text, str) and (safe := _public_excerpt(text, citation=True))]
                 if excerpts:
                     compacted[key] = excerpts
                 continue

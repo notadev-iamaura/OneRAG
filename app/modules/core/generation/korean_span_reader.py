@@ -129,6 +129,10 @@ class KoreanSpanReader:
         )
         offsets = batch.pop("offset_mapping").tolist()
         document_rows = batch.pop("overflow_to_sample_mapping").tolist()
+        # A paired tokenizer may emit segment 1 only in overflow windows even
+        # for a single-segment checkpoint. sequence_ids still locates the body.
+        if getattr(getattr(self.model, "config", None), "type_vocab_size", None) == 1:
+            batch.pop("token_type_ids", None)
         best: dict[int, SpanAnswer] = {}
         with torch.inference_mode():
             for start in range(0, len(document_rows), 4):
