@@ -43,7 +43,7 @@ make playground
 
 **다른 표현과 상충하는 자료도 시험해 보세요.** 예시 선택에서 **조건과 충돌 · 30문항**을 골라 두 방식의 결과가 다른 문항만 볼 수 있습니다. `make eval EVAL_ARGS="--sample-corpus"`는 원본 제품 사양서와 분기 보고서에서 복수 출처와 후속 질문까지 확인합니다.
 
-[설정과 평가 방법](docs/playground.md) · [샘플 데이터](frontend/src/playground/sample.json) · [공개 데이터 평가 결과와 한계](docs/release-readiness/rag-quality-results.md) · [기여 방법](CONTRIBUTING.md)
+[설정과 평가 방법](docs/playground.md) · [샘플 데이터](frontend/src/playground/sample.json) · [채팅 API 독립 평가 116문항](docs/release-readiness/rag-chat-results.md) · [이전 공개 평가](docs/release-readiness/rag-quality-results.md) · [기여 방법](CONTRIBUTING.md)
 
 ### 아키텍처 한눈에 보기
 
