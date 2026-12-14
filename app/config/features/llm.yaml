@@ -27,6 +27,11 @@ llm:
   auto_fallback: true
   fallback_order: ["openrouter"]
 
+  # 선택적 게이트웨이. 기본 모델과 폴백 순서는 변경하지 않는다.
+  requesty:
+    model: "openai/gpt-4o-mini"
+    api_key: "${REQUESTY_API_KEY:-}"
+
   # ========================================
   # OpenRouter 설정
   # ========================================

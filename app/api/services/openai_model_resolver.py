@@ -47,8 +47,6 @@ AVAILABLE_MODELS = [
     {"id": "openrouter/anthropic/claude-3.5-haiku", "description": "OpenRouter → Claude 3.5 Haiku"},
     {"id": "requesty", "description": "Requesty (기본 모델)"},
     {"id": "requesty/openai/gpt-4o-mini", "description": "Requesty → GPT-4o mini"},
-    {"id": "requesty/anthropic/claude-sonnet-5", "description": "Requesty → Claude Sonnet 5"},
-    {"id": "requesty/google/gemini-2.5-flash", "description": "Requesty → Gemini 2.5 Flash"},
     {"id": "claude", "description": "Anthropic Claude (기본 모델)"},
     {"id": "claude/claude-sonnet-4-20250514", "description": "Anthropic Claude Sonnet 4"},
     {"id": "openai", "description": "OpenAI GPT (기본 모델)"},

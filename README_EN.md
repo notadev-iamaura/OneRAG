@@ -155,6 +155,9 @@ print(response.choices[0].message.content)
 | `provider` | `gemini`, `ollama`, `claude` | Use default model |
 | `provider/model` | `ollama/qwen2.5:3b` | Specify exact model |
 | `openrouter/vendor/model` | `openrouter/google/gemini-2.0-flash` | Via OpenRouter |
+| `requesty/vendor/model` | `requesty/openai/gpt-4o-mini` | Via Requesty |
+
+Set `REQUESTY_API_KEY` on the server and restart to enable Requesty. It appears in `/v1/models` after initialization. Selecting `requesty` uses `openai/gpt-4o-mini`. Requests using this gateway send the prompt and retrieved context to Requesty. Existing defaults and fallback order stay unchanged.
 
 Works with any tool that uses the OpenAI SDK — LangChain, Cursor, Open WebUI, and more.
 
