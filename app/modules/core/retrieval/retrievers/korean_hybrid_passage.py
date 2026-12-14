@@ -11,13 +11,26 @@ from app.modules.core.retrieval.bm25_engine import BM25Index, KoreanTokenizer
 from .local_span_retriever import LocalSpanRetriever
 
 
+def fuse_rankings(lexical: list[str], dense: list[str], *, prefer_dense: bool) -> dict[str, float]:
+    """Give top semantic matches priority over weak hits common to both lists."""
+    offset, dense_weight = (5, 2) if prefer_dense else (60, 1)
+    scores: dict[str, float] = {}
+    for ranking, weight in ((lexical, 1), (dense, dense_weight)):
+        for position, key in enumerate(ranking):
+            scores[key] = scores.get(key, 0.0) + weight / (offset + position)
+    return scores
+
+
 class KoreanHybridPassageRetriever(LocalSpanRetriever):
     def __init__(
         self,
         docs: Sequence[Mapping[str, Any]],
         embedding_dir: str | Path,
         device: str = "cpu",
+        *,
+        prefer_dense: bool = False,
     ):
+        self.prefer_dense = prefer_dense
         records = {}
         for d in docs:
             if not all(isinstance(d.get(k), str) for k in ("id", "title", "content")):
@@ -66,8 +79,5 @@ class KoreanHybridPassageRetriever(LocalSpanRetriever):
         lexical = [d["id"] for d in self.bm25.search(question, depth)]
         vector = self.encode(["query: " + question])[0]
         dense = [self.ids[i] for i in np.argsort(-(self.vectors @ vector), kind="stable")[:depth]]
-        scores: dict[str, float] = {}
-        for ranking in (lexical, dense):
-            for position, key in enumerate(ranking):
-                scores[key] = scores.get(key, 0.0) + 1 / (60 + position)
+        scores = fuse_rankings(lexical, dense, prefer_dense=self.prefer_dense)
         return lexical, sorted(scores, key=lambda key: (-scores[key], key)), scores

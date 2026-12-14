@@ -10,10 +10,12 @@ from scripts import rag_evidence_holdouts as holdouts
 from scripts import rag_evidence_holdouts_verify as audit
 from scripts import rag_growth_tydi_ko as td
 from scripts.rag_growth_prepare import digest, parquet_rows
-from scripts.rag_growth_tydi_ko_transfer_panels import qid
+from scripts.rag_growth_tydi_ko_transfer_panels import qid, single
 
 Row = dict[str, Any]
 LOCK = Path(__file__).resolve().parents[1] / "docs/release-readiness/rag-chat-holdout.json"
+MODEL_LOCK = LOCK.with_name("rag-chat-model-panels.json")
+MODEL_LOCK_SHA = "455c2f0608652b657c81ad15043e8043587b30b44d01d1317da99bdfd26beaee"
 
 
 def _klue(rows: list[Row], spec: Row) -> Row:
@@ -52,7 +54,7 @@ def _klue(rows: list[Row], spec: Row) -> Row:
     return {"corpus": corpus, "questions": questions, "labels": labels}
 
 
-def _tydi(rows: list[Row], spec: Row) -> Row:
+def _tydi(rows: list[Row], spec: Row, *, single_annotation: bool = False) -> Row:
     by_id = {qid(r): r for r in rows}
     articles = {td.fingerprint(r["document_plaintext"]): r for r in rows}
     asked = {td.fingerprint(by_id[k]["document_plaintext"]): k for k in spec["questions"]}
@@ -70,13 +72,15 @@ def _tydi(rows: list[Row], spec: Row) -> Row:
     corpus.sort(key=lambda d: d["id"])
     for key in spec["questions"]:
         row = by_id[key]
-        agreement = td.consensus(row["annotations"])
+        agreement = (single if single_annotation else td.consensus)(row["annotations"])
         if agreement is None:
             raise ValueError("Disputed TyDi annotation")
         _, label = td.passages(row, agreement[1])
         questions.append({"id": key, "question": row["question_text"]})
         labels.append({"id": key, **label})
-    audit.labels_tydi(questions, labels, corpus, {"articles": members}, rows)
+    audit.labels_tydi(
+        questions, labels, corpus, {"articles": members}, rows, single_annotation=single_annotation
+    )
     return {"corpus": corpus, "questions": questions, "labels": labels}
 
 
@@ -91,4 +95,20 @@ def rebuild(dataset: str, source: Path) -> Row:
         raise ValueError("Unknown corpus")
     if td.sha(td.encode(panel)) != spec["fingerprint"]:
         raise ValueError("The reconstructed corpus, questions or labels have changed")
+    return panel
+
+
+def rebuild_round(name: str, dataset: str, source: Path) -> Row:
+    """Reproduce a pre-registered train subset. Validation still requires three TyDi votes."""
+    raw = MODEL_LOCK.read_bytes()
+    if td.sha(raw) != MODEL_LOCK_SHA:
+        raise ValueError("The model comparison reservation has changed")
+    spec = json.loads(raw)["panels"][name][dataset]
+    if dataset == "klue":
+        panel = _klue(parquet_rows(source, td.TRAIN_SHA256), spec)
+    else:
+        rows = holdouts.rows_ko(source, spec["sha256"])
+        panel = _tydi(rows, spec, single_annotation=True)
+    if td.sha(td.encode(panel)) != spec["fingerprint"]:
+        raise ValueError("The reconstructed model comparison panel has changed")
     return panel

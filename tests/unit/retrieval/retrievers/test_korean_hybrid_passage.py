@@ -44,3 +44,14 @@ def test_empty_and_duplicate_ids_do_not_load_an_encoder():
     d = {"id": "one", "title": "하나", "content": "두 문단"}
     with pytest.raises(ValueError, match="unique"):
         ko.KoreanHybridPassageRetriever([d, d], "/not-used")
+
+
+def test_optional_dense_priority_preserves_an_early_semantic_only_hit():
+    lexical = [f"lex-{i}" for i in range(6)] + ["shared"]
+    dense = ["answer"] + [f"dense-{i}" for i in range(10)] + ["shared"]
+    default = ko.fuse_rankings(lexical, dense, prefer_dense=False)
+    stronger = ko.fuse_rankings(lexical, dense, prefer_dense=True)
+    assert default["shared"] > default["answer"]
+    assert stronger["shared"] < stronger["answer"]
+    assert default.keys() == stronger.keys() == set(lexical + dense)
+    assert stronger["lex-0"] > stronger["lex-1"]

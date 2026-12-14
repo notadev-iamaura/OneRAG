@@ -10,6 +10,7 @@ from threading import Lock
 from typing import Any
 
 from ..generation.grounded_span import read_grounded_span
+from ..generation.korean_joint_reader import Reading
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,8 @@ class ExtractiveReaderConfig:
         if self.implementation not in {"generative", "en_generative", "ko_encoder", "ko_multi_passage", "en_encoder", "en_multi_passage"}:
             raise ValueError("Unknown extractive reader implementation")
         max_docs = {"en_multi_passage": 6, "ko_multi_passage": 8}.get(self.implementation, 3)
+        if self.evidence_policy == "joint_korean_span":
+            max_docs = 8
         if not 1 <= self.top_k <= max_docs:
             raise ValueError(f"Extractive reader requires 1 to {max_docs} retrieved chunks")
         if self.implementation in {"generative", "en_generative"}:
@@ -68,6 +71,11 @@ class ExtractiveReaderConfig:
             if (self.implementation != "generative" or not self.rescue_refusals
                     or self.sufficiency_threshold != 0. or self.rescue_span_threshold != 4.):
                 raise ValueError("Verified Korean evidence requires one article and the calibrated rescue profile")
+        elif self.evidence_policy == "joint_korean_span":
+            if (self.implementation != "generative" or not self.boundary_model_dir
+                    or not self.sufficiency_model_dir or self.rescue_refusals
+                    or self.sufficiency_threshold != 0.0 or self.rescue_span_threshold != 4.0):
+                raise ValueError("Joint Korean evidence requires a local reader and verifier with fixed margins")
         elif self.evidence_policy == "checked_korean_span":
             if (self.implementation != "ko_encoder" or not self.sufficiency_model_dir
                     or not isfinite(self.rescue_span_threshold) or self.rescue_span_threshold <= 0):
@@ -218,15 +226,39 @@ class _CompletedResponse:
         return response
 
 
-async def _read_verified_evidence(profile: ExtractiveReaderConfig, model: Any, question: str,
-                                  document: dict[str, Any]) -> dict[str, Any] | None:
+def _require_local_client(model: Any) -> None:
     from urllib.parse import urlsplit
 
     from ....lib.llm_client import OllamaLLMClient
-    from ..generation.korean_checked_evidence_reader import read
 
     if not isinstance(model, OllamaLLMClient) or urlsplit(model.base_url).hostname not in {"127.0.0.1", "::1", "localhost"}:
         raise ValueError("Verified Korean evidence requires the local client that checks completion status")
+
+
+def _joint_readings(profile: ExtractiveReaderConfig, question: str,
+                    documents: list[dict[str, Any]]) -> list[Reading]:
+    encoder = ExtractiveReaderConfig(implementation="ko_encoder", model_dir=profile.boundary_model_dir,
+                                      device=profile.device)
+    with _inference_lock:
+        verifier = _load_sufficiency(profile.sufficiency_model_dir, profile.device)
+        # The verifier expands each passage into two sequences. Cap the
+        # microbatch at the existing three-passage reader's maximum.
+        scores: list[float] = []
+        for start in range(0, len(documents), 3):
+            batch = documents[start:start + 3]
+            values = verifier.scores(question, batch)
+            if len(values) != len(batch):
+                raise ValueError("Missing passage sufficiency scores")
+            scores.extend(values)
+        spans = _load_reader(encoder).predict_spans(question, documents)
+    return [Reading(doc, span, score) for doc, span, score in zip(documents, spans, scores, strict=True)]
+
+
+async def _read_verified_evidence(profile: ExtractiveReaderConfig, model: Any, question: str,
+                                  document: dict[str, Any]) -> dict[str, Any] | None:
+    from ..generation.korean_checked_evidence_reader import read
+
+    _require_local_client(model)
 
     async def boundary() -> dict[str, Any]:
         return await asyncio.to_thread(_boundary_proposal, profile, question, document)
@@ -246,7 +278,15 @@ async def extract_from_sources(profile: ExtractiveReaderConfig, model: Any, ques
         documents = await asyncio.to_thread(_select_passage, profile, question, documents)
     if not documents:
         return None
-    if profile.evidence_policy == "checked_korean_span":
+    if profile.evidence_policy == "joint_korean_span":
+        from ..generation.korean_joint_reader import read
+
+        _require_local_client(model)
+        readings = await asyncio.to_thread(_joint_readings, profile, question, documents)
+        result = await read(model, question, readings)
+        if result is not None and _quantity_conflict(question, result["quote"]):
+            return None
+    elif profile.evidence_policy == "checked_korean_span":
         result = await asyncio.to_thread(_checked_korean_span, profile, question, documents)
     elif profile.evidence_policy == "verified_korean_spans":
         result = await _read_verified_evidence(profile, model, question, documents[0])

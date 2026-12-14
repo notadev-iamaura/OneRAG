@@ -47,7 +47,9 @@ def labels_klue(qrows: list[Row], labels: list[Row], docs: list[Row], raw: list[
                 {s for _, _, s in spans} == set(label["answers"]), "KLUE official answer mismatch")
 
 
-def labels_tydi(qrows: list[Row], labels: list[Row], docs: list[Row], spec: Row, raw: list[Row]) -> None:
+def labels_tydi(qrows: list[Row], labels: list[Row], docs: list[Row], spec: Row, raw: list[Row],
+                *, single_annotation: bool = False) -> None:
+    expected_votes = 1 if single_annotation else 3
     by_case = {key((r["document_title"] + "\n" + r["question_text"]).encode()): r for r in raw}
     by_body = {h.td.fingerprint(r["document_plaintext"]): r for r in raw}
     expected = {}
@@ -73,10 +75,10 @@ def labels_tydi(qrows: list[Row], labels: list[Row], docs: list[Row], spec: Row,
         ann = r["annotations"]
         votes = list(zip(ann["passage_answer_candidate_index"], ann["minimal_answers_start_byte"],
                          ann["minimal_answers_end_byte"], ann["yes_no_answer"], strict=True))
-        require(len(votes) == 3 and all(v[3] == "NONE" for v in votes), "Unexpected official ballot")
+        require(len(votes) == expected_votes and all(v[3] == "NONE" for v in votes), "Unexpected official ballot")
         if lab["answerable"]:
             (p, left, right, _), agreements = Counter(votes).most_common(1)[0]
-            require(agreements >= 2 and p >= 0 and 0 <= left < right, "TyDi incomplete span consensus")
+            require(agreements > expected_votes // 2 and p >= 0 and 0 <= left < right, "TyDi incomplete span consensus")
             doc_id, start, end = anchors[(article, p)]
             require(start <= left < right <= end, "Official byte interval lies outside selected passage")
             raw_bytes = r["document_plaintext"].encode()
@@ -86,8 +88,8 @@ def labels_tydi(qrows: list[Row], labels: list[Row], docs: list[Row], spec: Row,
                     lab["answers"] == [answer] and lab["spans"] == [{"start": begin, "end": stop, "text": answer}],
                     "TyDi official Unicode extraction mismatch")
         else:
-            require(votes == [(-1, -1, -1, "NONE")] * 3 and lab["source_id"] is None
-                    and lab["spans"] == lab["answers"] == [], "Negative was not three all-null native ballots")
+            require(votes == [(-1, -1, -1, "NONE")] * expected_votes and lab["source_id"] is None
+                    and lab["spans"] == lab["answers"] == [], "Negative requires all-null native ballots")
 
 
 def verify(base: Path) -> Row:

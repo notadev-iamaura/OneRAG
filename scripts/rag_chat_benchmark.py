@@ -87,9 +87,10 @@ def response_row(body: Row, hit: Row, question: str, top_k: int) -> Row:
     return answer
 
 
-async def predict(reader: Row, retriever: Any, questions: list[Row]) -> list[Row]:
+async def predict(reader: Row, retriever: Any, questions: list[Row], *, model: Any = None) -> list[Row]:
     rows = []
-    async with chat_client(reader, EncoderOnly(), retriever) as (client, observed, session):
+    backend = EncoderOnly() if model is None else model
+    async with chat_client(reader, backend, retriever) as (client, observed, session):
         for item in questions:
             question = item["question"]
             observed.calls.clear()
