@@ -242,3 +242,81 @@ async def test_second_source_is_graded_separately_without_affecting_search() -> 
     assert row["answer"] == "50 kg, 980 USD"
     assert not row["passed"] and row["reason"] == "wrong_source"
     assert report["results"][0]["summary"]["retrieved"] == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("DG-90 무게는?", "18 kg"),
+        ("DG-90 적재 한도는?", "72 kg"),
+        ("DG-90의 탑재 무게는?", "72 kg"),
+        ("DG-90의 출시 가격은?", ""),
+        ("DG-90 launch price?", ""),
+        ("DG-90 list price?", ""),
+        ("DG-90 unit price in USD?", "329 USD"),
+    ],
+)
+async def test_product_weight_and_price_qualifiers(question: str, expected: str) -> None:
+    run = make_case(
+        question,
+        "# DG-90\nPayload capacity: 72 kg\nWeight: 18 kg",
+        "The DG-90 shipped at a unit price of 329 USD.\nDG-90 was unveiled at launch in May.",
+    )
+    row = (await compare(run))["results"][0]["rows"][0]
+    assert row["answer"] == expected
+    if expected:
+        check_spans(run, row)
+    else:
+        assert row["status"] == "insufficient"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "text"),
+    [
+        ("DG-90 무게는?", "# DG-90\nPayload capacity: 72 kg"),
+        ("DG-90의 중량은?", "# DG-90\nBattery capacity: 120 Wh"),
+        ("순이익률은?", "Gross profit margin was 12%."),
+        ("영업비용은?", "Total travel costs were 150 USD."),
+    ],
+)
+async def test_distinct_business_terms_do_not_collapse(question: str, text: str) -> None:
+    row = (await compare(make_case(question, text)))["results"][0]["rows"][0]
+    assert row["status"] == "insufficient"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "text", "wanted"),
+    [
+        ("순이익률은?", "Net profit margin was 7.5% and costs were 40 USD.", "7.5%"),
+        ("직원수는?", "Headcount rose to 84 employees in 3 offices.", "84"),
+        ("펌웨어 버전은?", "Firmware version is 4.1.7, released on 2025-07-07.", "4.1.7"),
+        ("보증 기간은?", "The warranty period is 36 months after registration.", "36 months"),
+        (
+            "순이익률은?",
+            "Net profit margin rose from 4% to 6%.",
+            "Net profit margin rose from 4% to 6%.",
+        ),
+        (
+            "순이익률은?",
+            "Net profit margin was flat and expenses rose by 4%.",
+            "Net profit margin was flat and expenses rose by 4%.",
+        ),
+        (
+            "보증 기간은?",
+            "The warranty period is up to 36 months.",
+            "The warranty period is up to 36 months.",
+        ),
+        ("충전 시간은?", "Charging time: up to 8 hours", "up to 8 hours"),
+    ],
+)
+async def test_unambiguous_prose_quantities_keep_full_citations(
+    question: str, text: str, wanted: str
+) -> None:
+    run = make_case(question, text)
+    row = (await compare(run))["results"][0]["rows"][0]
+    assert row["answer"] == wanted
+    check_spans(run, row)
+    assert row["evidence"]["quote"] == text

@@ -18,8 +18,8 @@ Row = dict[str, Any]
 # Small bilingual glossary for measurable cross-language retrieval on product documents.
 _TERMS = {
     "적재": "payload",
-    "중량": "capacity",
-    "무게": "capacity",
+    "중량": "weight",
+    "무게": "weight",
     "탑재": "payload",
     "속도": "speed",
     "최고": "maximum",
@@ -30,11 +30,13 @@ _TERMS = {
     "보증": "warranty",
     "기간": "period",
     "매출": "revenue",
-    "순이익률": "margin",
+    "순이익률": "net profit margin",
     "출하": "shipped",
     "단가": "price",
     "카메라": "cameras",
     "펌웨어": "firmware",
+    "버전": "version",
+    "출시": "launch",
     "온도": "temperature",
     "지역": "regional",
     "용량": "capacity",
@@ -47,7 +49,7 @@ _TERMS = {
     "배당금": "dividend",
     "직원": "employees",
     "직원수": "headcount",
-    "영업비용": "costs",
+    "영업비용": "operating costs",
     "점검": "inspection",
     "주기": "interval",
     "검사": "inspection",
@@ -122,6 +124,20 @@ _COMPOUNDS = re.compile(
     r"(보증|충전|사용|배송|환불|반품|운영|영업|근무|점검|검사|결제|적재|출하)"
     r"(시간|기간|기한|일수|시각|주기|간격|중량|단가|수량)"
 )
+# A partial match can silently change which price, weight or financial metric is asked for.
+_SCOPED_METRICS = {
+    "price",
+    "costs",
+    "margin",
+    "weight",
+    "가격",
+    "단가",
+    "요금",
+    "중량",
+    "무게",
+    "영업비용",
+    "순이익률",
+}
 _UNIT_TERMS = {"kg", "usd", "cm", "mm", "km", "gb", "mb", "원", "명", "개월"}
 
 
@@ -150,11 +166,16 @@ def _terms(text: str, korean: bool) -> set[str]:
         if not word or word in _IGNORE or word in _PARTICLES:
             continue
         word = _KEY_VARIANTS.get(word, word)
-        if korean:
-            word = _TERMS.get(word, word)
-        terms.add(_EXTREME.get(word, word))
-    if korean and {"payload", "capacity"} <= terms:
-        terms.add("maximum")
+        if korean and word in _TERMS:
+            terms.update(_TERMS[word].split())
+        else:
+            terms.add(_EXTREME.get(word, word))
+    if korean and "payload" in terms:
+        if terms.intersection({"weight", "한도"}):
+            terms.difference_update({"weight", "한도"})
+            terms.add("capacity")
+        if "capacity" in terms:
+            terms.add("maximum")
     return terms
 
 
@@ -227,8 +248,18 @@ def split_question(question: str) -> tuple[str, ...]:
     return (left, right)
 
 
+# Only infer an answer type that is explicitly named in the question. Keep the
+# complete passage when more than one value could answer it.
+_PROSE_VALUES = (
+    ("margin", _NUMBER + r"\s*%"),
+    ("headcount", _NUMBER + r"(?=\s+employees\b)"),
+    ("version", r"(?<![\w.])\d+\.\d+(?:\.\d+)+(?![\w-]|\.\d)"),
+    ("warranty", _NUMBER + r"\s+(?:days?|months?|years?)\b"),
+)
+
+
 def numeric_span(question: str, text: str) -> tuple[int, int] | None:
-    """Select a unique quantity with an explicitly requested unit from prose."""
+    """Select a unique quantity by requested unit or named metric from prose."""
     normalized = question.casefold()
     requested = _terms(normalized, False) & _UNIT_TERMS
     if "%" in question:
@@ -237,6 +268,19 @@ def numeric_span(question: str, text: str) -> tuple[int, int] | None:
         counts = list(re.finditer(_NUMBER + r"(?=\s*(?:units?\b|대))", text, re.I))
         if len(counts) == 1:
             return counts[0].span()
+    if not requested:
+        terms = _terms(question, True)
+        types = [(name, pattern) for name, pattern in _PROSE_VALUES if name in terms]
+        if len(types) == 1:
+            metric, pattern = types[0]
+            matches = list(re.finditer(pattern, text, re.IGNORECASE))
+            # Avoid borrowing a quantity from another clause or stripping "up to".
+            prefix = (
+                rf"\b{metric}(?:\s+period)?(?:\s+at launch)?\s+"
+                r"(?:(?:is|was|reached|grew to|rose to|fell to)\s+)?$"
+            )
+            if len(matches) == 1 and re.search(prefix, text[: matches[0].start()], re.I):
+                return matches[0].span()
     if len(requested) != 1:
         return None
     unit = next(iter(requested))
@@ -361,6 +405,7 @@ def retrieve(question: str, index: Index, spec: Pipeline) -> list[Row]:
     content = query - ids
     if not content:
         return []
+    scoped_metric = bool(query & _SCOPED_METRICS)
     weights = {t: math.log((len(index.corpus) + 1) / (index.counts[t] + 1)) + 1 for t in query}
     rows: list[Row] = []
     for p in index.corpus:
@@ -375,7 +420,7 @@ def retrieve(question: str, index: Index, spec: Pipeline) -> list[Row]:
             reason = "truncated_field"
         elif missing and (
             any(t.isdigit() or t in {"maximum", "minimum"} or t in _UNIT_TERMS for t in missing)
-            or (p.value_start is not None and spec.min_coverage >= 0.5)
+            or ((p.value_start is not None or scoped_metric) and spec.min_coverage >= 0.5)
         ):
             reason = "missing_constraints"
         elif coverage < spec.min_coverage:
