@@ -26,8 +26,7 @@ isolated quickly.
   passes.
 - Major updates require a compatibility note and should not be grouped with
   unrelated maintenance changes.
-- Do not add a strict audit gate until the current vulnerability baseline is
-  documented and either fixed or explicitly accepted.
+- Keep the historical comparison file separate from risk acceptance. Review additions explicitly.
 
 ## Verification Matrix
 
@@ -60,11 +59,19 @@ note, not only in local chat history.
   `pip-audit --no-deps` against the pinned versions.
 - The GitHub Actions job `Security Audit` runs the same check on every push and
   pull request and writes the report to the job summary and an artifact.
-- The job is **non-blocking** (`continue-on-error: true`) until the baseline
-  below is empty. When it is, remove `continue-on-error` so the audit becomes a
-  merge gate.
+- The job blocks new package/advisory pairs and empty, skipped or inconsistent reports.
+  The artifact contains the complete JSON report. The summary shows changes.
+- [runtime-advisories.json](runtime-advisories.json) records 68 existing findings in
+  13 packages from [main CI run 49232658575](https://github.com/notadev-iamaura/OneRAG/actions/runs/49232658575)
+  on 2026-12-14. This records observations without granting exceptions. A green
+  comparison still requires maintainers to resolve existing findings. Remove
+  resolved IDs with the corresponding dependency fixes. Document any proposed
+  additions under the risk acceptance process above.
+- Run `python scripts/check_runtime_audit.py report.json EXIT_CODE` using the JSON
+  output and exit status of the CI audit. The ordinary `make audit` command still
+  reports all findings and returns nonzero if any remain.
 
-## Current Baseline (2026-11-02)
+## Historical remediation (2026-11-02)
 
 The 2026-11-02 remediation moved FastAPI 0.104 / Starlette 0.27 to the current
 Starlette 1.x line and refreshed 28 vulnerable transitive packages (pypdf, pillow,

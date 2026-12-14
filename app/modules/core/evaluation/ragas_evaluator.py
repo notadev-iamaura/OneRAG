@@ -40,7 +40,7 @@ try:
     _RAGAS_AVAILABLE = True
     logger.info("Ragas 라이브러리 로드 성공")
 except ImportError:
-    logger.warning("Ragas 라이브러리가 설치되지 않았습니다. pip install rag-chatbot[ragas]")
+    logger.debug("선택 평가기를 사용하려면 uv sync --extra ragas 명령을 실행하세요.")
     ragas_evaluate = None
     faithfulness = None
     answer_relevancy = None

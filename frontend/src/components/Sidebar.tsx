@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   MessageSquare,
+  Play,
   UploadCloud,
   BrainCircuit,
   Settings,
@@ -21,7 +22,6 @@ import {
 } from "@/components/ui/tooltip";
 import { Button } from '@/components/ui/button';
 import { BrandLogo } from './icons/BrandLogo';
-import { BRAND_CONFIG } from '../config/brand';
 import { useMenuMessages } from '../i18n/useMenuLocale';
 
 interface SidebarProps {
@@ -50,6 +50,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ open, onToggle }) => {
       icon: MessageSquare,
       enabled: isChatbotEnabled
     },
+    { label: 'Playground', path: '/playground', icon: Play, enabled: isChatbotEnabled },
     {
       label: messages.nav.documents,
       path: '/upload',
@@ -99,11 +100,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ open, onToggle }) => {
 
       {/* 사이드바 컨테이너 */}
       <aside
+        aria-hidden={isSmallScreen && !open}
         style={{ width: open ? drawerWidth : collapsedWidth }}
         className={cn(
           "h-screen flex flex-col bg-background border-r border-border transition-all duration-300 ease-in-out z-[110]",
           isSmallScreen ? "fixed top-0 left-0" : "relative shrink-0",
-          isSmallScreen && !open && "translate-x-[-100%]"
+          isSmallScreen && !open && "invisible translate-x-[-100%]"
         )}
       >
         {/* 헤더 섹션 */}
@@ -120,7 +122,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ open, onToggle }) => {
             </div>
             {open && (
               <span className="font-bold text-sm text-foreground truncate animate-in fade-in slide-in-from-left-2 duration-300">
-                {BRAND_CONFIG.appName}
+                {config.brand.appName}
               </span>
             )}
           </div>
@@ -149,6 +151,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ open, onToggle }) => {
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
+                      aria-label={item.label}
+                      aria-current={isActive ? 'page' : undefined}
                       onClick={() => handleMenuClick(item.path)}
                       className={cn(
                         "w-full flex items-center gap-3 px-3 py-2 rounded-xl transition-all duration-200 group relative",

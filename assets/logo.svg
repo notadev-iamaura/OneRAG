@@ -1,21 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 120">
-  <defs>
-    <linearGradient id="blueGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#58a6ff"/>
-      <stop offset="100%" style="stop-color:#1f6feb"/>
-    </linearGradient>
-  </defs>
-
-  <!-- 배경 (투명) -->
-  <rect width="400" height="120" fill="transparent"/>
-
-  <!-- 3개 블록 아이콘 -->
-  <rect x="20" y="40" width="28" height="28" rx="4" fill="#7ee787"/>
-  <rect x="52" y="40" width="28" height="28" rx="4" fill="#58a6ff"/>
-  <rect x="84" y="40" width="28" height="28" rx="4" fill="#f778ba"/>
-
-  <!-- OneRAG 텍스트 -->
-  <text x="130" y="72" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="48" font-weight="900">
-    <tspan fill="url(#blueGrad)">One</tspan><tspan fill="#8b949e">RAG</tspan>
-  </text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 96" role="img" aria-label="OneRAG">
+  <style>text{fill:#111827}@media(prefers-color-scheme:dark){text{fill:#f8fafc}}</style>
+  <g transform="translate(22 8) scale(2.4)"><g fill="none" stroke="#4f46e5" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 9 16 3 29 9 16 15Z"/>
+    <path d="M3 16 16 22 29 16M3 23 16 29 29 23"/>
+  </g></g>
+  <text x="116" y="70" font-family="Inter,Arial,sans-serif" font-size="67" font-weight="700" letter-spacing="-3">OneRAG</text>
 </svg>

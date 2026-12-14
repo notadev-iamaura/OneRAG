@@ -12,6 +12,19 @@ modular, secure, and verifiable for real RAG deployments.
 4. Do not include real secrets, private documents, customer data, or production
    logs in issues, tests, commits, screenshots, or fixtures.
 
+## Provider and quality proposals
+
+Show one reproducible use case with synthetic inputs, the current result and the proposed result.
+Explain the optional installation, model IDs, outbound data, cost and any change in vector dimensions.
+Keep new integrations opt-in and cover missing credentials, unavailable packages, provider errors
+and unchanged defaults in offline tests. For an example, see the [reader contract tests](tests/unit/api/test_playground.py).
+Use [Playground](docs/playground.md) to share a small, redacted regression case.
+Separate live checks from mock results. Include consent and migration instructions before reindexing.
+
+Maintainers can label a proposal as ready for review, awaiting reproduction, or out of scope and
+record the reason. For small first contributions, try a new counterexample, a translated UI string
+or an improvement to the quick start.
+
 ## Local Setup
 
 ```bash

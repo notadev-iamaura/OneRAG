@@ -21,6 +21,7 @@ import { useMenuMessages } from './i18n/useMenuLocale';
 
 // Code Splitting: 라우트별 지연 로딩
 const ChatPage = lazy(() => import('./pages/ChatPage'));
+const Playground = lazy(() => import('./playground/Playground'));
 const UploadPage = lazy(() => import('./pages/UploadPage'));
 const PromptsPage = lazy(() => import('./pages/PromptsPage'));
 const AdminDashboard = lazy(() => import('./pages/Admin/AdminDashboard'));
@@ -43,16 +44,20 @@ function LoadingFallback() {
 // 랜딩 페이지 컴포넌트
 function LandingPageContent() {
   const navigate = useNavigate();
+  const { config, ready } = useConfig();
   const { messages } = useMenuMessages();
   const isChatbotEnabled = useIsModuleEnabled('chatbot');
   const isDocumentsEnabled = useIsModuleEnabled('documentManagement');
   const isPromptsEnabled = useIsModuleEnabled('prompts');
   const isAdminEnabled = useIsModuleEnabled('admin');
 
-  // 활성화된 첫 번째 모듈로 자동 리다이렉션 (챗봇 우선)
+  const showPlayground = config.brand.appName === 'OneRAG' && config.brand.logo.main === BRAND_CONFIG.logo.main;
+
+  // 운영자 브랜드 설정이 적용된 뒤 첫 화면을 결정한다.
   React.useEffect(() => {
+    if (ready === false) return;
     if (isChatbotEnabled) {
-      navigate('/bot');
+      navigate(showPlayground ? '/playground' : '/bot', { replace: true });
     } else if (isDocumentsEnabled) {
       navigate('/upload');
     } else if (isPromptsEnabled) {
@@ -60,7 +65,7 @@ function LandingPageContent() {
     } else if (isAdminEnabled) {
       navigate('/admin');
     }
-  }, [isChatbotEnabled, isDocumentsEnabled, isPromptsEnabled, isAdminEnabled, navigate]);
+  }, [ready, showPlayground, isChatbotEnabled, isDocumentsEnabled, isPromptsEnabled, isAdminEnabled, navigate]);
 
   const enabledModules = [
     { id: 'bot', enabled: isChatbotEnabled, label: messages.landing.chatbotLabel, icon: MessageSquare, description: messages.landing.chatbotDescription, path: '/bot', color: 'bg-blue-500/10 text-blue-500' },
@@ -189,6 +194,11 @@ function AppRoutes() {
       {/* 챗봇 라우트 (조건부) */}
       {isChatbotEnabled && (
         <>
+          <Route path="/playground" element={
+            <ErrorBoundary key={location.pathname}>
+              <Suspense fallback={<LoadingFallback />}><Playground /></Suspense>
+            </ErrorBoundary>
+          } />
           {/*
             임베드(embed) 전용 라우트.
             외부 사이트의 sandbox iframe(onerag-embed.js)이 로드하는 경로로,
@@ -344,7 +354,6 @@ function RuntimeProviders() {
  */
 function App() {
   // 브라우저 탭 제목을 브랜드 설정(BRAND_CONFIG.appTitle)에 배선합니다.
-  // 기본값 'OneRAG'는 index.html 정적 title과 동일(회귀 0)하며, 리브랜딩 시 탭 제목까지 자동 반영됩니다.
   React.useEffect(() => {
     updateDocumentTitle(BRAND_CONFIG.appTitle);
   }, []);

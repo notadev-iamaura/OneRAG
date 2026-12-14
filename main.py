@@ -61,6 +61,8 @@ from app.api import (
     prompts,
     upload,
 )
+from app.api.playground import configure as configure_playground
+from app.api.playground import router as playground_router
 from app.api.routers import (
     admin_eval_router,  # 관리자 평가 API 라우터
     empty_state_router,  # 빈 화면(Empty State) 설정 라우터
@@ -499,6 +501,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # chat_service를 주입해야 /v1이 메인 채팅과 동일한 RAG 체인을 재사용하고
         # (rerank·멀티쿼리), messages 배열의 멀티턴 히스토리를 임시 세션으로 적재해
         # standalone-rewrite/anchor가 직전 맥락을 참조한다(미주입 시 retriever 폴백).
+        configure_playground(modules_dict.get("llm_factory"), rag_app.config or {})
         set_openai_modules({
             "llm_factory": modules_dict.get("llm_factory"),
             "retrieval": modules_dict.get("retrieval"),
@@ -796,6 +799,7 @@ if static_path.exists():
 
 # 라우터 등록
 app.include_router(health.router)
+app.include_router(playground_router)
 app.include_router(analytics.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")
 app.include_router(upload.router, prefix="/api")
