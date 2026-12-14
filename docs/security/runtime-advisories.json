@@ -43,38 +43,28 @@
     "PYSEC-2026-4217"
   ],
   "protobuf": [
-    "PYSEC-2026-1805",
     "PYSEC-2026-1805"
   ],
   "langchain": [
-    "PYSEC-2026-2192",
     "PYSEC-2026-2192",
     "PYSEC-2026-2555"
   ],
   "langchain-core": [
     "PYSEC-2026-1518",
-    "PYSEC-2026-1518",
     "PYSEC-2026-2193",
     "PYSEC-2026-2562",
-    "PYSEC-2026-2562",
-    "PYSEC-2026-2563",
     "PYSEC-2026-2563",
     "PYSEC-2026-2564",
-    "PYSEC-2026-2564",
-    "PYSEC-2026-373",
     "PYSEC-2026-373"
   ],
   "langchain-text-splitters": [
     "PYSEC-2026-1520",
-    "PYSEC-2026-1520",
-    "PYSEC-2026-77",
     "PYSEC-2026-77"
   ],
   "langsmith": [
     "CVE-2026-59152",
     "PYSEC-2026-2555",
     "PYSEC-2026-2582",
-    "PYSEC-2026-2583",
     "PYSEC-2026-2583"
   ],
   "orjson": [
@@ -87,7 +77,6 @@
     "PYSEC-2026-2556"
   ],
   "langchain-openai": [
-    "PYSEC-2026-76",
     "PYSEC-2026-76"
   ],
   "soupsieve": [

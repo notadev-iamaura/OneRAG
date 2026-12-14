@@ -25,8 +25,10 @@ def check(report: dict[str, Any], status: int, baseline: dict[str, list[str]]) -
     if status != int(bool(current)):
         raise ValueError("Audit command failed or produced an inconsistent report")
     prior = {(package, item) for package, items in baseline.items() for item in items}
+    rows = sum(len(dep["vulns"]) for dep in report["dependencies"])
     print(
-        f"Runtime audit found {len(current)} advisories in {len({p for p, _ in current})} packages"
+        f"Runtime audit found {rows} rows, {len(current)} distinct package/advisory pairs "
+        f"in {len({p for p, _ in current})} packages"
     )
     for package, item in sorted(current - prior):
         print(f"- NEW {package} {item}")
