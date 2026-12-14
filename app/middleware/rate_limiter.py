@@ -440,6 +440,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if session_id:
             return cast(str | None, session_id)
 
+        # 비교 요청에는 session_id 필드가 없다. IP와 위의 헤더·쿼리 제한을 유지하고
+        # 본문 크기 검사와 연결 종료 감지를 위해 원래 수신 스트림을 보존한다.
+        if request.url.path.rstrip("/") in {"/api/playground/compare", "/api/playground/models"}:
+            return None
+
         # 3. POST 요청의 경우 body에서 추출
         if request.method == "POST":
             try:

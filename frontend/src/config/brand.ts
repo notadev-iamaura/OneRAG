@@ -1,11 +1,5 @@
 /* eslint-disable no-restricted-syntax */
-/**
- * 모노톤 브랜드 설정 파일
- *
- * ⚠️ 완전한 모노톤 디자인 시스템
- * ⚠️ 모든 색상은 COLORS (colors.ts)에서 관리
- * ⚠️ 이 파일은 브랜드 메타데이터만 포함 (보라색 사용 금지)
- */
+/** OneRAG 기본 브랜딩. 운영자가 지정한 로고와 이름을 지원한다. */
 
 export type BrandLogoType = 'image' | 'svg-component' | 'text';
 
@@ -38,12 +32,11 @@ export type RuntimeBrandConfig = Partial<Omit<BrandConfig, 'logo'>> & {
 export const BRAND_CONFIG: BrandConfig = {
   // 앱 이름
   appName: 'OneRAG',
-  appTitle: 'OneRAG', // HTML title
+  appTitle: 'OneRAG · Build. Compare. Verify.',
 
   // 로고 설정
   logo: {
-    // 메인 로고 (기본 OneRAG 텍스트로 대체하기 위해 빈 문자열 혹은 파비콘 할당)
-    main: '', // 텍스트 로고로 렌더링하도록 유도
+    main: '/chatbot.svg',
     // 다크 모드용 로고
     dark: '',
     // 파비콘
@@ -56,7 +49,7 @@ export const BRAND_CONFIG: BrandConfig = {
     // 로고 대체 텍스트
     alt: 'OneRAG 로고',
     // 로고 사용 방식
-    type: 'text', // 'text': 텍스트 로고
+    type: 'image',
     // SVG 컴포넌트를 사용할 경우 폴백 이미지
     fallback: '/chatbot.svg',
   },

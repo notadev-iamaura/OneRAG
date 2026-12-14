@@ -1,0 +1,18 @@
+{
+  "samples": [
+    {
+      "query": "AR-200의 적재 한도는?",
+      "answer": "50 kg",
+      "context": [
+        "Payload capacity: 50 kg"
+      ]
+    },
+    {
+      "query": "2026년 1분기 순이익률은?",
+      "answer": "18%",
+      "context": [
+        "Net profit margin reached 18% with operating costs of 2100000 USD."
+      ]
+    }
+  ]
+}

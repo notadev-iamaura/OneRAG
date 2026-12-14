@@ -1,0 +1,52 @@
+{
+  "documents": [
+    {
+      "name": "product_spec.md",
+      "text": "AR-200 최대 적재 중량 · Payload capacity: 50 kg\nAR-200 최고 속도 · Maximum speed: 2 m/s\nAR-200 배터리 · Battery life: 8 hours\nAR-200 충전 시간 · Charging time: 90 minutes\nAR-200 보증 기간 · Warranty period: 24 months\nAR-200 온도 · Operating temperature: 0 to 40 degrees Celsius"
+    },
+    {
+      "name": "quarterly_report.txt",
+      "text": "2026년 1분기 순이익률 · Net profit margin: 18%\nAR-200 출하 단가 · Unit price: 980 USD\nAR-200 출하 수량 · Units shipped: 3200\n2026년 1분기 매출 · Total revenue: 4500000 USD"
+    }
+  ],
+  "cases": [
+    {
+      "question": "AR-200의 최대 적재 중량은?",
+      "expected": "50 kg",
+      "source": "product_spec.md"
+    },
+    {
+      "question": "AR-200의 충전 시간은?",
+      "expected": "90 minutes",
+      "source": "product_spec.md"
+    },
+    {
+      "question": "AR-200의 보증 기간은?",
+      "expected": "24 months",
+      "source": "product_spec.md"
+    },
+    {
+      "question": "AR-200의 최고 속도는?",
+      "expected": "2 m/s",
+      "source": "product_spec.md"
+    },
+    {
+      "question": "2026년 1분기 순이익률은?",
+      "expected": "18%",
+      "source": "quarterly_report.txt"
+    },
+    {
+      "question": "AR-200 출하 단가는?",
+      "expected": "980 USD",
+      "source": "quarterly_report.txt"
+    },
+    {
+      "question": "AR-200의 본체 색상은?",
+      "abstain": true
+    },
+    {
+      "question": "AR-200의 제조국은?",
+      "abstain": true
+    }
+  ]
+}

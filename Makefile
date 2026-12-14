@@ -31,6 +31,10 @@ help:
 	@echo "  test-operational-smoke - 운영 안정성 smoke 테스트"
 	@echo "  test-cov        - 테스트 커버리지"
 	@echo "  test-eval       - 평가 테스트 (CI/CD 품질 게이트)"
+	@echo "  eval            - 외부 호출 없이 샘플 문항으로 구성 비교"
+	@echo "  benchmark-ko    - 한국어 합성 문항으로 검색 회귀 점검"
+	@echo "  eval-internal   - OpenRouter 기반 답변 평가"
+	@echo "  playground      - 로컬 비교 화면 실행 (http://127.0.0.1:5017)"
 	@echo ""
 	@echo "✨ 코드 품질:"
 	@echo "  lint            - 코드 린팅 (ruff)"
@@ -51,7 +55,7 @@ help:
 	@echo ""
 	@echo "🎨 Frontend (React):"
 	@echo "  frontend-install - 프론트엔드 의존성 설치"
-	@echo "  frontend-dev     - 프론트엔드 개발 서버 (localhost:5173)"
+	@echo "  frontend-dev     - 프론트엔드 개발 서버 (localhost:5000)"
 	@echo "  frontend-build   - 프론트엔드 warning-gated 프로덕션 빌드"
 	@echo "  frontend-lint    - 프론트엔드 린트 검사"
 	@echo "  frontend-test    - 프론트엔드 warning-gated 테스트"
@@ -182,8 +186,19 @@ verify-integration:
 test-eval: install-dev
 	uv run pytest -m eval -v
 
-# 배치 평가 실행 (Golden Dataset)
-eval: install-dev
+# 문서와 질문을 고정한 로컬 비교. 서버 및 외부 모델 호출 없음.
+.PHONY: eval eval-internal playground benchmark-ko
+eval: check-uv
+	uv run python -m scripts.playground_eval $(EVAL_ARGS)
+
+benchmark-ko: check-uv
+	uv run python -m scripts.playground_korean $(EVAL_ARGS)
+
+playground: check-uv
+	cd frontend && npm ci && npm run build
+	uv run python -m scripts.playground_server
+
+eval-internal: install-dev
 	uv run python scripts/run_eval.py
 
 .PHONY: rag-quality-smoke rag-quality-local
@@ -408,7 +423,7 @@ frontend-install:
 # 프론트엔드 개발 서버
 frontend-dev: frontend-install
 	@echo "🎨 프론트엔드 개발 서버 시작..."
-	@echo "URL: http://localhost:5173"
+	@echo "URL: http://localhost:5000/playground"
 	cd frontend && npm run dev
 
 # 프론트엔드 프로덕션 빌드

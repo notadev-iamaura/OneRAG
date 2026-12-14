@@ -26,6 +26,7 @@ export interface RuntimeConfig {
 
 export interface ConfigContextType {
   config: AppConfig;
+  ready?: boolean;
   runtimeConfig: RuntimeConfig | null;
   updateConfig: (newConfig: RuntimeConfig) => void;
   resetConfig: () => void;

@@ -22,6 +22,7 @@ interface ConfigProviderProps {
 }
 
 export const ConfigProvider: React.FC<ConfigProviderProps> = ({ children }) => {
+  const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<AppConfig>(APP_CONFIG);
   const [runtimeConfig, setRuntimeConfig] = useState<RuntimeConfig | null>(null);
 
@@ -68,6 +69,7 @@ export const ConfigProvider: React.FC<ConfigProviderProps> = ({ children }) => {
     };
 
     loadRuntimeConfig();
+    setReady(true);
   }, []);
 
   const applyRuntimeConfig = (runtime: RuntimeConfig) => {
@@ -137,7 +139,7 @@ export const ConfigProvider: React.FC<ConfigProviderProps> = ({ children }) => {
   };
 
   return (
-    <ConfigContext.Provider value={{ config, runtimeConfig, updateConfig, resetConfig }}>
+    <ConfigContext.Provider value={{ config, ready, runtimeConfig, updateConfig, resetConfig }}>
       {children}
     </ConfigContext.Provider>
   );
