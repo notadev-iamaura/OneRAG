@@ -10,6 +10,13 @@
 4. **구성**에서 두세 개의 검색 조건을 정합니다. **검색 과정**은 재정렬 전후 순위, 점수, 일치율, 원문 위치를 표시합니다. **일괄 평가**에서는 문항별 기대 답변과 지정한 출처를 검사합니다. 새 실패는 같은 문서와 문항을 직전 평가와 비교하거나 현재 구성 A와 비교한 결과입니다.
 5. **구성 저장**은 브라우저에 검색 조건과 모델 ID, 단가만 저장합니다. 문서나 관리자 키는 포함하지 않습니다. 저장한 구성은 직접 불러옵니다. **내보내기**에서 결과표, 재실행용 전체 입력, 특정 구성의 API 요청 본문을 각각 받을 수 있습니다. 원문과 검색 구절이 포함될 수 있으니 공유 전에 검토하세요.
 
+### 확인하기 어려운 문항을 찾는 법
+
+- **예시 선택**에서 **조건과 충돌 · 30문항**을 골라 **일괄 평가**를 실행합니다. **실패**는 한 구성이라도 틀린 질문을, **결과 차이**는 답·상태·인용 파일이 달라진 질문을 보여줍니다. **새 실패**는 같은 자료와 문항으로 직전 실행에서 통과했던 구성이 실패한 경우입니다. 필터와 질문 검색을 함께 써도 원래 번호를 유지합니다.
+- **프리미엄 요금제 월 요금은?** 이라는 질문에 같은 조건의 두 문서가 다른 금액을 제시하면 답변을 보류합니다. **검색 과정**에서 출처와 후보를 확인하세요. 키와 값이 있는 문서에서는 검색어 일치율 설정이 50% 이상일 때 항목에 없는 조건을 엄격히 확인합니다. 50% 미만은 부분 일치를 허용합니다. 모델명·연도·최대와 최소·측정 단위 등은 별도 확인합니다.
+- 기본 예시에서 **AR-200의 최대 적재 중량과 출하 단가를 각각 kg와 USD로 알려 주세요.** 라고 물으면 두 구절을 따로 인용합니다. 두 항목 중 하나라도 근거가 없으면 답 전체를 보류합니다. **그 모델의 충전 시간은?** 이라고 이어서 물을 때는 이전 질문 연결을 선택하세요. 한 모델이나 분기로 좁힐 수 없는 경우에는 모델명과 분기를 직접 적어 주세요.
+- `make eval EVAL_ARGS="--sample-corpus --min-pass 1"`은 [제품 사양서](../data/sample_corpus/product_spec.md)와 [분기 보고서](../data/sample_corpus/quarterly_report.txt)를 원문 그대로 사용합니다. [기존 4문항](../data/sample_corpus_golden_ko.json)의 세션별 이전 질문만 연결합니다. 정답과 지정 파일은 채점 단계에서만 사용합니다.
+
 ### 실행 모드와 모델 선택
 
 | 실행 방법 | 동작 |
@@ -43,6 +50,12 @@ Run `make eval` to check six answerable questions and two abstentions. Run `make
 
 Applying a preset resets its reader to `extract`. All profiles, including Private, send documents to the chosen OneRAG server. Use the standalone server for a loopback-only session. This text playground uses line-based passage splitting and weighted term matching. It does not read your production index, persist a new collection or modify deployment settings.
 
+### Review difficult cases
+
+Select **Constraints · 30 cases** and run **Benchmark**. Filter failures, different answers or source files, and newly failing questions. Search within the filtered questions. Original case numbers stay stable. **Trace** shows missing terms, document scope and rejected candidates. Equally specific key/value matches with conflicting values are checked before truncating to top K. This rule does not detect every conflict in prose.
+
+A minimum coverage of 50% or higher requires all normalized field constraints on key/value lines. Lower thresholds allow partial matches. Identifiers, numeric qualifiers, extrema and supported units are checked separately. A short document heading can qualify a row. An unambiguous reporting year and quarter can supply scope in Korean search. Search uses a small glossary, so review matches where the domain makes similar terms mean different things.
+
 ### API and replay
 
 | Method | Path | Access | Result |
@@ -65,11 +78,15 @@ Use the full server for the two protected routes. Enter a temporary operator key
 }
 ```
 
-A single interactive question can omit labels. Batch questions require an expected answer or `abstain: true`. Source is optional. Use unique names and up to 10 UTF-8 text documents, 80,000 characters per file, 100,000 total, 1,500 passages per configuration and 1 MiB per JSON request. Each experiment accepts 1–3 configurations, 1–30 questions and at most 30 model invocations. Each model response must be JSON with `passage`, `answer` and `start` or just `{"abstain":true}`. The index and start are zero-based relative to the accepted passages. Offsets in returned evidence use Unicode code points in the full file with exclusive ends.
+A single interactive question can omit labels. Batch questions require an expected answer or `abstain: true`. Source is optional. Use unique names and up to 10 UTF-8 text documents, 80,000 characters per file, 100,000 total, 1,500 passages per configuration and 1 MiB per JSON request. Each experiment accepts 1–3 configurations, 1–30 questions and at most 30 model invocations. For a single answer the model returns JSON with `passage`, `answer` and `start` or just `{"abstain":true}`. The index and start are zero-based relative to the accepted passages. Offsets in returned evidence use Unicode code points in the full file with exclusive ends.
+
+For an explicit two-field Korean question with `각각`, the engine looks up both fields separately. Top K applies per field. The reader receives a single request containing two ordered passage lists and must return `{"parts":[{"passage":0,"answer":"…","start":0},{"passage":0,"answer":"…","start":0}]}` or `{"abstain":true}`. Each index is local to its corresponding list. Each part must pass exact span verification. A successful pair has two ordered `citations` and a null `evidence`. Use `source` and `second_source` to require both files. For a follow-up, `previous_question` can provide a unique product identifier or quarter. Other cases never supply implicit context. Replay payloads can contain the previous question, so review them before sharing.
 
 **Export** can save a report, the complete replay payload or one effective configuration with documents and questions. Reports include retrieved text. Saved browser configurations include only parameters, reader IDs and price estimates. Review the data before sharing. With the standalone server running, try the following in a second terminal. Use new output paths because existing reports are protected.
 
 ```bash
+make eval EVAL_ARGS="--sample-corpus --min-pass 1"
+make eval EVAL_ARGS="--dataset frontend/src/playground/counterexamples.json"
 make eval EVAL_ARGS="--min-pass 1 --output baseline.json"
 make eval EVAL_ARGS="--baseline baseline.json"
 make benchmark-ko EVAL_ARGS="--count 1000 --output-dir ko-run"
@@ -86,6 +103,8 @@ A baseline requires matching documents, labels and question order, plus the same
 | 1,000 synthetic cases | Answer and file | Correct abstentions | Processing errors |
 |---|---:|---:|---:|
 | A · Keyword | 580 / 750 | 250 / 250 | 0 |
-| B · Glossary and reranking | 625 / 750 | 250 / 250 | 0 |
+| B · Glossary and reranking | 665 / 750 | 250 / 250 | 0 |
+
+Before the retrieval update the glossary configuration scored 625 / 750 on the same answerable cases. The 40 additional passes come from a repeated inspection-interval paraphrase. Unresolved warranty and leave paraphrases account for the remaining 85 misses. The [30 counterexamples](../frontend/src/playground/counterexamples.json) check separate failure modes such as misleadingly similar charges, years and conflicting values. Both sets are development fixtures.
 
 See the [generator](../scripts/playground_korean.py), [evaluation tests](../tests/unit/test_playground_eval.py) and [separate public-data experiments](release-readiness/rag-quality-results.md). For the existing evaluation paths, use `make rag-quality-smoke` for offline tests or `make eval-internal` for the OpenRouter judge with [its own sample format](../data/eval_set.json).

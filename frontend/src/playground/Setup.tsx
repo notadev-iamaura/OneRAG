@@ -106,6 +106,9 @@ export function Setup({ profile, update, edit, t, ...session }: SessionProps & {
             <input type="range" min="0" max="1" step="0.05" value={spec.min_coverage} disabled={shared}
               onChange={e => edit(i, { min_coverage: Number(e.target.value) })}/>
           </label>
+          {spec.min_coverage < 0.5 && <p className="pg-filter-reason">
+            {t('50% 미만에서는 일부 단어가 빠진 항목도 채택할 수 있습니다.', 'Below 50%, field labels may match only part of the question.')}
+          </p>}
           <label className="pg-flex"><input type="checkbox" checked={spec.rerank} disabled={shared}
             onChange={e => edit(i, { rerank: e.target.checked })}/>
             {t('검색어 일치율로 재정렬', 'Rerank by term coverage')}</label>

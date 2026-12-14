@@ -41,6 +41,8 @@ Open the [local Playground](http://127.0.0.1:5017/playground), select English, t
 
 An exact match proves that the quoted text occurs in the document. Review whether it answers the question. Playground searches only the supplied documents. Visit `/bot` to chat with the configured vector index.
 
+**Try the harder cases.** Select **Constraints · 30 cases** and filter questions where results differ. Run `make eval EVAL_ARGS="--sample-corpus"` to test multiple citations and a follow-up on the original product specification and quarterly report.
+
 [Evaluation guide](docs/playground.md) · [Sample dataset](frontend/src/playground/sample.json) · [Public QA results and limitations](docs/release-readiness/rag-quality-results.md) · [Contributing](CONTRIBUTING.md)
 
 ### Architecture at a Glance

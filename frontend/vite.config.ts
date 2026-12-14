@@ -65,6 +65,10 @@ export default defineConfig({
         drop_debugger: true,
       },
     },
+    // Keep React cacheable across UI-only releases.
+    rollupOptions: {
+      output: { manualChunks: { 'react-runtime': ['react', 'react-dom/client'] } },
+    },
     cssCodeSplit: true,
   },
 })

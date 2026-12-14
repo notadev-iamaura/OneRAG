@@ -160,3 +160,36 @@
   .pg-diagnostics > .pg-flex { float: none; max-width: none }
   .pg-files { gap: 6px; font-size: 14px }
 }
+
+.pg-page select.pg-sample { font-size: 14px; padding: 5px 8px; min-height: 35px; color: var(--quiet) }
+.pg-prior { width: 100%; color: var(--quiet) }
+.pg-link-question { padding: 10px 12px; border-radius: 8px; background: var(--tint); font-size: 14px }
+.pg-page .pg-filter-reason { color: var(--error) }
+.pg-summary-spec { margin: 9px 0 12px }
+.pg-completion { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; color: var(--quiet); font-size: 14px }
+.pg-completion strong { font-size: 27px; line-height: 1.3; color: var(--text); font-variant-numeric: tabular-nums }
+.pg-page progress { display: block; width: 100%; height: 7px; margin-top: 8px; overflow: hidden; border-radius: 8px; appearance: none; background: var(--tint); border: 0; accent-color: var(--indigo) }
+.pg-page progress::-webkit-progress-bar { background: var(--tint) }
+.pg-page progress::-webkit-progress-value { background: var(--indigo); border-radius: 8px }
+.pg-page progress::-moz-progress-bar { background: var(--indigo); border-radius: 8px }
+.pg-tools { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 13px }
+.pg-tools > .pg-flex { gap: 7px }
+.pg-tools button { min-height: 35px; color: var(--quiet); padding: 5px 10px; border-color: var(--stroke); font-size: 13px; border-radius: 7px }
+.pg-tools button span { font-variant-numeric: tabular-nums; font-weight: 500 }
+.pg-tools button[aria-pressed=true] { background: var(--tint); color: var(--indigo); border-color: var(--tint) }
+.pg-find { display: flex; align-items: center; position: relative; max-width: 100% }
+.pg-find svg { position: absolute; left: 10px; color: var(--quiet) }
+.pg-page .pg-find input { width: 228px; padding: 6px 12px 6px 33px; font-size: 14px; min-height: 35px; border-color: var(--stroke) }
+.pg-stats dd { max-width: 150px }
+.pg-case summary > strong { flex: 1; min-width: 0 }
+.pg-form fieldset { min-width: 0 }
+@container (max-width: 600px) {
+  .pg-files .pg-sample { order: 3; flex: 0 0 100% }
+  .pg-tools, .pg-find, .pg-page .pg-find input { width: 100% }
+  .pg-page .pg-find input { font-size: 16px }
+  .pg-tools button { flex: auto; padding-inline: 7px }
+  .pg-case .pg-columns { grid-template-columns: minmax(0, 1fr) }
+  .pg-case .pg-card { padding: 12px }
+  .pg-case .pg-diagnostics > .pg-flex { float: none; max-width: 100% }
+  .pg-stats dd { max-width: 100px }
+}

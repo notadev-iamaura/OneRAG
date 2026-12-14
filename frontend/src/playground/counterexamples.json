@@ -1,0 +1,163 @@
+{
+  "documents": [
+    {
+      "name": "delivery.md",
+      "text": "## 배송 정책\n국내 배송비: 3,000원\n해외 배송비: 15,000원\n배송 기간: 영업일 3일\n환불 기한: 14일\n보증 기간: 1년\n고객센터 운영 시간: 09:00~18:00\n반품 신청 URL: https://store.example/returns"
+    },
+    {
+      "name": "people.md",
+      "text": "연차 휴가 일수: 15일\n건강 검진 주기: 2년\n📅 회의 시작 시각：14:30\n재택 근무 신청 기한: 사흘 전\n2025년 교육 예산: 1,200만원\n2026년 교육 예산: 1,500만원"
+    },
+    {
+      "name": "machines.txt",
+      "text": "MX-12 충전 시간: 50분\nMX-120 충전 시간: 80분\nMX-12 최대 속도: 12 km/h\nMX-12 점검 주기: 90일\nMX-12 무상 보증 기간: 12개월\nMX-12 사용 온도: -10°C ~ 45°C\nPX-3 payload capacity: 80 kg\nPX-3 charging time: 2 hours"
+    },
+    {
+      "name": "draft1.txt",
+      "text": "프리미엄 요금제 월 요금: 8,000원\nbasic plan quota: 50 GB"
+    },
+    {
+      "name": "draft2.txt",
+      "text": "프리미엄 요금제 월 요금: 9,000원\nbasic plan quota: 50 GB"
+    }
+  ],
+  "cases": [
+    {
+      "question": "국내 배송비는?",
+      "source": "delivery.md",
+      "expected": "3,000원"
+    },
+    {
+      "question": "해외 배송비를 알려 주세요.",
+      "source": "delivery.md",
+      "expected": "15,000원"
+    },
+    {
+      "question": "보증기간은 얼마인가요?",
+      "source": "delivery.md",
+      "expected": "1년"
+    },
+    {
+      "question": "배송 기간은?",
+      "source": "delivery.md",
+      "expected": "영업일 3일"
+    },
+    {
+      "question": "고객센터 운영 시간은?",
+      "source": "delivery.md",
+      "expected": "09:00~18:00"
+    },
+    {
+      "question": "반품 신청 URL은?",
+      "source": "delivery.md",
+      "expected": "https://store.example/returns"
+    },
+    {
+      "question": "2026년 교육 예산은?",
+      "source": "people.md",
+      "expected": "1,500만원"
+    },
+    {
+      "question": "회의 시작 시각은?",
+      "source": "people.md",
+      "expected": "14:30"
+    },
+    {
+      "question": "연차 휴가 일수는?",
+      "source": "people.md",
+      "expected": "15일"
+    },
+    {
+      "question": "건강 검진 주기는?",
+      "source": "people.md",
+      "expected": "2년"
+    },
+    {
+      "question": "MX-120의 충전 시간은?",
+      "source": "machines.txt",
+      "expected": "80분"
+    },
+    {
+      "question": "MX-12의 사용 온도는?",
+      "source": "machines.txt",
+      "expected": "-10°C ~ 45°C"
+    },
+    {
+      "question": "MX-12 정기 검사 간격은?",
+      "source": "machines.txt",
+      "expected": "90일"
+    },
+    {
+      "question": "MX-12 무상 수리 기한은?",
+      "source": "machines.txt",
+      "expected": "12개월"
+    },
+    {
+      "question": "PX-3의 탑재 무게는?",
+      "source": "machines.txt",
+      "expected": "80 kg"
+    },
+    {
+      "question": "PX-3 충전시간은?",
+      "source": "machines.txt",
+      "expected": "2 hours"
+    },
+    {
+      "question": "What is the basic plan quota?",
+      "source": "draft1.txt",
+      "expected": "50 GB"
+    },
+    {
+      "question": "도서산간 배송비는?",
+      "abstain": true
+    },
+    {
+      "question": "환불 수수료는?",
+      "abstain": true
+    },
+    {
+      "question": "토요일 고객센터 운영 시간은?",
+      "abstain": true
+    },
+    {
+      "question": "2024년 교육 예산은?",
+      "abstain": true
+    },
+    {
+      "question": "교육 예산은?",
+      "abstain": true
+    },
+    {
+      "question": "MX-1의 충전 시간은?",
+      "abstain": true
+    },
+    {
+      "question": "MX-12 최저 속도는?",
+      "abstain": true
+    },
+    {
+      "question": "MX-12 유상 수리 비용은?",
+      "abstain": true
+    },
+    {
+      "question": "PX-3 warranty period?",
+      "abstain": true
+    },
+    {
+      "question": "프리미엄 요금제 월 요금은?",
+      "abstain": true
+    },
+    {
+      "question": "What is the enterprise plan quota?",
+      "abstain": true
+    },
+    {
+      "question": "제품 교환 기간은?",
+      "abstain": true
+    },
+    {
+      "question": "MX-12 배터리 사용 시간은?",
+      "abstain": true
+    }
+  ]
+}
