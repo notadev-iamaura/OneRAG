@@ -84,6 +84,8 @@ ollama pull llama3.2 && make easy-start
 
 ### 방법 A: Full API 서버 (Docker)
 
+**기존 Weaviate 사용자는 시작 전에 [볼륨 이전 가이드](docs/weaviate-upgrade.md)를 확인하세요.** 1.41.3용으로 확인되지 않은 기존 데이터가 있으면 시작을 중단합니다.
+
 ```bash
 git clone https://github.com/notadev-iamaura/OneRAG.git
 cd OneRAG && uv sync

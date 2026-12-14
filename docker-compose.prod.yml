@@ -3,7 +3,9 @@
 
 services:
   weaviate:
-    image: cr.weaviate.io/semitechnologies/weaviate:1.39.13
+    image: cr.weaviate.io/semitechnologies/weaviate:1.41.3
+    entrypoint: ["/bin/sh", "/onerag/check-weaviate-volume.sh"]
+    command: ["/bin/weaviate", "--host", "0.0.0.0", "--port", "8080", "--scheme", "http"]
     restart: unless-stopped
     expose:
       - "8080"
@@ -20,6 +22,7 @@ services:
       QUERY_DEFAULTS_LIMIT: 25
       LOG_LEVEL: "info"
     volumes:
+      - ./scripts/check-weaviate-volume.sh:/onerag/check-weaviate-volume.sh:ro
       - weaviate_data:/var/lib/weaviate
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8080/v1/.well-known/ready"]
