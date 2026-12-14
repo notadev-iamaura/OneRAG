@@ -259,8 +259,6 @@ def load_sample_data(reset: bool | None = None, collection_name: str | None = No
         target_collection_name = collection_name if collection_name is not None else (
             os.getenv("WEAVIATE_COLLECTION") or "Documents"
         )
-        collection = ensure_documents_collection(client, target_collection_name, reset=reset)
-
         # 문서 텍스트 준비 및 임베딩 생성
         print("🔢 임베딩 생성 중...")
         texts_to_embed = []
@@ -278,7 +276,12 @@ def load_sample_data(reset: bool | None = None, collection_name: str | None = No
 
         # 배치 임베딩 생성
         embeddings = embedder.embed_documents(texts_to_embed)
+        if not embeddings or len(embeddings) != len(object_uuids):
+            raise ValueError("임베딩 결과 수가 문서 수와 일치하지 않습니다.")
         print(f"✅ {len(embeddings)}개 임베딩 생성 완료 (차원: {len(embeddings[0])})")
+
+        # 외부 임베딩 실패 시 --reset 요청이라도 기존 컬렉션을 보존한다.
+        collection = ensure_documents_collection(client, target_collection_name, reset=reset)
 
         # 데이터 삽입/갱신 (벡터 포함)
         print("📥 문서 삽입 중...")

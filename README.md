@@ -178,6 +178,13 @@ reranking:
   approach: "cross-encoder"  # 또는 late-interaction, llm, local
   provider: "jina"           # 또는 cohere, google, openai, openrouter, sentence-transformers
 
+# TwelveLabs 선택 시 uv sync --extra twelvelabs 실행 후 TWELVELABS_API_KEY 설정
+# Compose에서는 INSTALL_TWELVELABS=true, EMBEDDINGS_PROVIDER=twelvelabs 설정 후 API 이미지 재빌드
+# 문서와 질의 텍스트를 Marengo 3.0으로 전송합니다. 512차원 새 컬렉션에 재색인하세요.
+# 이 경로는 동영상, 오디오, 이미지 원본을 직접 색인하지 않습니다.
+embeddings:
+  provider: "openrouter"     # 또는 local, google, vertex, openai, twelvelabs
+
 # 기능 On/Off
 cache:     { enabled: true, type: "redis" }    # 또는 memory, semantic
 graph_rag: { enabled: true }                    # 지식 그래프 관계 추론

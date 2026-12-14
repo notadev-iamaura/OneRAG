@@ -49,13 +49,13 @@ WORKDIR /app
 # (mojibake 폴백)가 env opt-in으로 켜질 때 PyMuPDF 재추출 폴백이 실제로 동작하도록
 # 보장한다(게이트가 꺼져 있으면 미사용이므로 무영향).
 ARG INSTALL_LOCAL_EMBEDDING_DEPS=false
+ARG INSTALL_TWELVELABS=false
 COPY pyproject.toml uv.lock ./
 RUN pip install --no-cache-dir --upgrade pip uv && \
-    if [ "$INSTALL_LOCAL_EMBEDDING_DEPS" = "true" ]; then \
-        uv export --frozen --no-dev --no-emit-project --extra local-embedding --extra extraction-quality --format requirements.txt --no-hashes --output-file /tmp/requirements.txt; \
-    else \
-        uv export --frozen --no-dev --no-emit-project --extra extraction-quality --format requirements.txt --no-hashes --output-file /tmp/requirements.txt; \
-    fi && \
+    set -- --extra extraction-quality && \
+    if [ "$INSTALL_LOCAL_EMBEDDING_DEPS" = "true" ]; then set -- "$@" --extra local-embedding; fi && \
+    if [ "$INSTALL_TWELVELABS" = "true" ]; then set -- "$@" --extra twelvelabs; fi && \
+    uv export --frozen --no-dev --no-emit-project "$@" --format requirements.txt --no-hashes --output-file /tmp/requirements.txt && \
     uv pip install --system --no-cache --requirement /tmp/requirements.txt && \
     rm -f /tmp/requirements.txt
 

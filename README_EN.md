@@ -181,8 +181,10 @@ reranking:
 # Embeddings (app/config/features/embeddings.yaml)
 embeddings:
   provider: "openrouter"     # or local, google, vertex, openai, twelvelabs
-  # twelvelabs (Marengo) embeds text/image/audio/video into one 512-dim space
-  # → text queries can search video content. Install: uv pip install "onerag[twelvelabs]"
+  # twelvelabs sends document and query text to Marengo 3.0 (512 dimensions).
+  # Run uv sync --extra twelvelabs and set TWELVELABS_API_KEY.
+  # Compose: set INSTALL_TWELVELABS=true and EMBEDDINGS_PROVIDER=twelvelabs, then rebuild the API.
+  # Reindex into a new collection. Raw video, audio and image uploads are not supported here.
 
 # Toggle features On/Off
 cache:     { enabled: true, type: "redis" }    # or memory, semantic
@@ -198,7 +200,7 @@ pii:       { enabled: true }                    # PII masking
 |----------|---------|---------------|
 | **Vector DB** | Weaviate, Chroma, Pinecone, Qdrant, pgvector, MongoDB | 1 env var |
 | **LLM** | Google Gemini, OpenAI, Anthropic Claude, OpenRouter, Ollama | 1 env var |
-| **Embeddings** | Local, Google, Vertex, OpenAI, OpenRouter, TwelveLabs (multimodal) | 1 line YAML |
+| **Embeddings** | Local, Google, Vertex, OpenAI, OpenRouter, TwelveLabs (text) | YAML + optional SDK |
 | **Reranker** | Jina, Cohere, Google, OpenAI, OpenRouter, Local | 2 lines YAML |
 | **Cache** | Memory, Redis, Semantic | 1 line YAML |
 | **Query Routing** | LLM-based, Rule-based | 1 line YAML |
