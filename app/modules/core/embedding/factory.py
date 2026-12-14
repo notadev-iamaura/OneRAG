@@ -8,6 +8,7 @@ Strategy 패턴과 Factory 패턴을 결합하여 다양한 임베딩 제공자�
 - google: Google Gemini Embedding (직접 API)
 - openai: OpenAI Embedding (직접 API)
 - openrouter: OpenRouter 통합 게이트웨이 (다양한 모델 지원)
+- twelvelabs: TwelveLabs Marengo 텍스트 임베딩
 
 OpenRouter 지원 모델:
 - google/gemini-embedding-001 (3072차원, 한국어 최적화)
@@ -40,6 +41,11 @@ from .gemini_embedder import GeminiEmbedder
 from .interfaces import IEmbedder
 from .local_embedder import DEFAULT_LOCAL_MODEL, LocalEmbedder
 from .openai_embedder import OpenAIEmbedder, OpenRouterEmbedder
+from .twelvelabs_embedder import (
+    TWELVELABS_DEFAULT_MODEL,
+    TWELVELABS_EMBEDDING_DIM,
+    TwelveLabsEmbedder,
+)
 from .vertex_embedder import (
     DEFAULT_VERTEX_EMBEDDING_DIMENSIONS,
     DEFAULT_VERTEX_EMBEDDING_LOCATION,
@@ -128,6 +134,13 @@ SUPPORTED_MODELS: dict[str, dict[str, Any]] = {
         "supports_dimensions_param": False,
         "description": "OpenAI Ada 임베딩 (레거시)",
     },
+    # TwelveLabs Marengo (멀티모달: 텍스트/이미지/오디오/비디오 공통 공간)
+    "marengo3.0": {
+        "provider": "twelvelabs",
+        "default_dimensions": TWELVELABS_EMBEDDING_DIM,
+        "supports_dimensions_param": False,
+        "description": "TwelveLabs Marengo 텍스트 임베딩 (512차원)",
+    },
 }
 
 
@@ -184,10 +197,12 @@ class EmbedderFactory:
             return EmbedderFactory._create_openrouter_embedder(config, embeddings_config)
         elif provider == "local":
             return EmbedderFactory._create_local_embedder(config, embeddings_config)
+        elif provider == "twelvelabs":
+            return EmbedderFactory._create_twelvelabs_embedder(embeddings_config)
         else:
             raise ValueError(
                 f"지원하지 않는 임베딩 provider: {provider}. "
-                f"지원 목록: google, vertex, openai, openrouter, local"
+                f"지원 목록: google, vertex, openai, openrouter, local, twelvelabs"
             )
 
     @staticmethod
@@ -493,6 +508,17 @@ class EmbedderFactory:
             batch_size=batch_size,
             normalize=normalize,
             device=device,
+        )
+
+    @staticmethod
+    def _create_twelvelabs_embedder(embeddings_config: dict[str, Any]) -> TwelveLabsEmbedder:
+        settings = embeddings_config.get("twelvelabs", {})
+        dimension = settings.get("output_dimensionality", TWELVELABS_EMBEDDING_DIM)
+        if str(dimension) != str(TWELVELABS_EMBEDDING_DIM):
+            raise ValueError("TwelveLabs는 512차원만 지원합니다.")
+        return TwelveLabsEmbedder(
+            api_key=settings.get("api_key"),
+            model_name=settings.get("model", TWELVELABS_DEFAULT_MODEL),
         )
 
     @staticmethod

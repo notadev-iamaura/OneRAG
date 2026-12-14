@@ -61,6 +61,7 @@ class EnvValidator:
 
     PROVIDER_ENV_REQUIREMENTS: dict[str, dict[str, tuple[str, ...]]] = {
         "embeddings": {
+            "twelvelabs": ("TWELVELABS_API_KEY",),
             "google": ("GOOGLE_API_KEY",),
             "openai": ("OPENAI_API_KEY",),
             "openrouter": ("OPENROUTER_API_KEY",),

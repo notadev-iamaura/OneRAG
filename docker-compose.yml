@@ -43,6 +43,7 @@ services:
       dockerfile: Dockerfile
       args:
         INSTALL_LOCAL_EMBEDDING_DEPS: "${INSTALL_LOCAL_EMBEDDING_DEPS:-false}"
+        INSTALL_TWELVELABS: "${INSTALL_TWELVELABS:-false}"
         PRELOAD_LOCAL_EMBEDDING_MODEL: "${PRELOAD_LOCAL_EMBEDDING_MODEL:-false}"
         INSTALL_PLAYWRIGHT_BROWSERS: "${INSTALL_PLAYWRIGHT_BROWSERS:-false}"
     container_name: rag-api
@@ -56,6 +57,7 @@ services:
       # Weaviate 연결 (컨테이너 네트워크 사용)
       WEAVIATE_URL: "http://weaviate:8080"
       WEAVIATE_GRPC_HOST: "weaviate"
+      TWELVELABS_API_KEY: "${TWELVELABS_API_KEY:-}"
       WEAVIATE_GRPC_PORT: "50051"
       # 환경 모드. .env의 ENVIRONMENT가 있으면 그 값을 쓰고, 없으면 development.
       # (예전처럼 "development"를 고정하면 .env의 production 설정이 무시되어

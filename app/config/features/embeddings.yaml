@@ -44,6 +44,7 @@
 #   - "vertex"    : Vertex AI Gemini Embedding (ADC 인증, GCP 운영용 — 선택적 extra)
 #   - "openai"    : OpenAI Embedding (직접 API)
 #   - "openrouter": OpenRouter 통합 게이트웨이 (권장 - 다양한 모델 지원)
+#   - "twelvelabs": TwelveLabs Marengo 텍스트 임베딩 (선택 설치)
 embeddings:
   provider: "openrouter"
 
@@ -164,6 +165,17 @@ embeddings:
 
     # API 키 (환경 변수 사용 권장)
     api_key: "${OPENAI_API_KEY:-}"
+
+  # ============================================================
+  # TwelveLabs 텍스트 임베딩 (uv sync --extra twelvelabs)
+  # 문서와 질의 텍스트가 외부로 전송된다. 모델 변경 시 새 컬렉션에 재색인한다.
+  # 이 제공자는 영상, 음성, 이미지 파일을 직접 색인하지 않는다.
+  twelvelabs:
+    model: "marengo3.0"
+    output_dimensionality: 512
+
+    # API 키 (환경 변수 사용 권장)
+    api_key: "${TWELVELABS_API_KEY:-}"
 
 # ============================================================
 # 모델 선택 가이드
