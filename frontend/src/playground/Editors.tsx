@@ -69,8 +69,12 @@ export function Questions({ docs, cases, update, t }: {
       const raw = JSON.parse(await file.text());
       const items: Question[] = raw.cases ?? raw;
       if (!validCases(items, docs)) throw new Error();
-      update(items.map(c => c.abstain ? {question: c.question, abstain: true} :
-        { question: c.question, expected: c.expected ?? '', ...(c.source ? { source: c.source } : {}) }));
+      update(items.map(c => ({
+        question: c.question,
+        ...(c.second_source ? {second_source: c.second_source} : {}),
+        ...(c.previous_question ? { previous_question: c.previous_question } : {}),
+        ...(c.abstain ? {abstain: true} : {expected: c.expected ?? '', ...(c.source ? {source: c.source} : {})}),
+      })));
       setError(false);
     } catch { setError(true); }
   }
@@ -83,19 +87,36 @@ export function Questions({ docs, cases, update, t }: {
         onChange={e => { const file = e.target.files?.[0]; if (file) void read(file); e.target.value = ''; }}/>
       {error && <p role="alert" className="pg-error">{t('문항 형식과 출처 파일명을 확인하세요.', 'Check the question format and source names.')}</p>}
       {cases.map((item, i) => {
-        const change = (value: Question) => update(cases.map((c,j) => i === j ? value : c));
+        const change = (value: Question) => update(cases.map((c,j) => i === j
+          ? { ...value, ...(item.previous_question ? {previous_question: item.previous_question} : {}) } : c));
         const num = ' ' + (i + 1);
         return <div className="pg-edit" key={i}>
+          {item.previous_question && <small className="pg-prior">{t('이전 질문', 'Previous question')} · {item.previous_question}</small>}
           <input maxLength={500} placeholder={t('질문', 'Question')} aria-label={t('질문', 'Question') + num}
-            value={item.question} onChange={e => change({ ...item, question: e.target.value })}/>
+            value={item.question} onChange={e => {
+              const next = { ...item, question: e.target.value };
+              if (!next.question.includes('각각')) delete next.second_source;
+              change(next);
+            }}/>
           {!item.abstain && <>
             <input maxLength={600} placeholder={t('정답', 'Answer')} aria-label={t('정답', 'Expected') + num}
               value={item.expected ?? ''} onChange={e => change({ ...item, expected: e.target.value })}/>
             <select aria-label={t('출처', 'Source') + num} value={item.source ?? ''}
-              onChange={e => change({ question: item.question, expected: item.expected ?? '', ...(e.target.value ? { source: e.target.value } : {}) })}>
+              onChange={e => change({ question: item.question, expected: item.expected ?? '', ...(e.target.value ? { source: e.target.value, ...(item.second_source ? {second_source:item.second_source} : {}) } : {}) })}>
               <option value="">{t('출처 무관', 'Any file')}</option>
               {docs.map(d => <option key={d.name}>{d.name}</option>)}
             </select>
+            {item.source && item.question.includes('각각') && <select
+              aria-label={t('두 번째 출처', 'Second source') + num} value={item.second_source ?? ''}
+              onChange={e => {
+                const next = { ...item };
+                if (e.target.value) next.second_source = e.target.value;
+                else delete next.second_source;
+                change(next);
+              }}>
+              <option value="">{t('두 번째 출처 무관', 'Any second file')}</option>
+              {docs.map(d => <option key={d.name}>{d.name}</option>)}
+            </select>}
           </>}
           <label className="pg-flex"><input type="checkbox" checked={!!item.abstain} onChange={e =>
             change(e.target.checked ? { question: item.question, abstain: true } : { ...emptyCase(), question: item.question })}/>

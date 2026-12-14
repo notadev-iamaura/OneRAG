@@ -14,8 +14,10 @@ import {
   type Experiment, type Pipeline, type Question, type Report, type Source,
 } from './experiment';
 import sample from './sample.json';
+import challenges from './counterexamples.json';
 import './playground.css';
 
+const referencesPrior = (text: string) => /(?:^|[^가-힣])(?:그|해당|위)\s*(?:모델|제품|분기)/.test(text);
 const example = sample.cases[0]?.question ?? '';
 const demo = { ...initial, documents: sample.documents, cases: [{ question: example }] };
 type Tab = 'compare' | 'benchmark' | 'setup';
@@ -79,6 +81,10 @@ export default function Playground() {
   const [docs, setDocs] = useState<Source[]>(sample.documents);
   const [cases, setCases] = useState<Question[]>(sample.cases);
   const [query, setQuery] = useState(example);
+  const [priorQuestion, setPriorQuestion] = useState('');
+  const [linkQuestion, setLinkQuestion] = useState(false);
+  const showContext = !!priorQuestion && referencesPrior(query);
+  const builtIn = docs === sample.documents || docs === challenges.documents;
   const [sessionKey, setSessionKey] = useState('');
   const [profile, setProfile] = useState(initial);
   const [single, setSingle] = useState<Run | null>(null);
@@ -116,7 +122,11 @@ export default function Playground() {
         setPrevious(lastBatch.current);
         lastBatch.current = report;
         setBenchmark({ input, report });
-      } else setSingle({ input, report });
+      } else {
+        setSingle({ input, report });
+        const question = input.cases[0]?.question;
+        if (question && !referencesPrior(question)) setPriorQuestion(question);
+      }
     } catch (err) {
       if (!controller.signal.aborted) setProblem(err instanceof Error ? err.message || 'unknown' : 'unknown');
     } finally {
@@ -154,14 +164,18 @@ export default function Playground() {
     invalidate('all');
     lastBatch.current = null;
     setPrevious(null);
-    const questions = restore ? sample.cases : draftQuestions(items);
+    setLinkQuestion(false);
+    setPriorQuestion('');
+    const questions = restore ? (items === challenges.documents ? challenges.cases : sample.cases) : draftQuestions(items);
     setDocs(items);
     setCases(questions.length ? questions : [emptyCase()]);
     setQuery(questions[0]?.question ?? '');
     setEditing(false);
   }
   function submit() {
-    const input = { ...profile, documents: docs, cases: batch ? cases : [{ question: query.trim() }] };
+    const question: Question = { question: query.trim() };
+    if (!batch && linkQuestion && showContext) question.previous_question = priorQuestion;
+    const input = { ...profile, documents: docs, cases: batch ? cases : [question] };
     const models = pipelines.filter(p => p.model !== 'extract').map(p => p.model);
     const calls = models.length * input.cases.length;
     if (pending || invalid || (batch ? !validCases(cases, docs) : !query.trim())) return;
@@ -210,20 +224,35 @@ export default function Playground() {
             <form className="pg-card pg-form" onSubmit={e => { e.preventDefault(); submit(); }}>
               <div className="pg-files pg-flex">
                 <FileText size={20}/>
-                <strong>{docs === sample.documents ? t('샘플 문서', 'Sample files') : t('내 문서', 'My files')} {docs.length}{t('개', '')}</strong>
+                <strong>{builtIn ? t('샘플 문서', 'Sample files') : t('내 문서', 'My files')} {docs.length}{t('개', '')}</strong>
+                {builtIn && <select disabled={pending} className="pg-sample" aria-label={t('예시 선택', 'Choose sample')}
+                  value={docs === sample.documents ? 'quick' : 'challenge'} onChange={e => {
+                    if (cases !== sample.cases && cases !== challenges.cases && !window.confirm(t(
+                      '예시를 바꾸면 편집한 문항이 사라집니다. 계속할까요?', 'Switching samples replaces edited questions. Continue?'))) return;
+                    replace(e.target.value === 'quick' ? sample.documents : challenges.documents, true);
+                  }}>
+                  <option value="quick">{t('기본 예시 · 8문항', 'Quick start · 8 cases')}</option>
+                  <option value="challenge">{t('조건과 충돌 · 30문항', 'Constraints · 30 cases')}</option>
+                </select>}
                 <button type="button" disabled={pending} onClick={() => { setEditing(true); setExporting(false); }}>{t('문서 변경', 'Change files')}</button>
               </div>
               {batch && <fieldset disabled={pending}><Questions docs={docs} cases={cases} update={value => { invalidate('batch'); setCases(value); }} t={t}/></fieldset>}
               <div className="pg-query pg-flex">
                 {batch ? <strong>{cases.length}{t('개 문항', ' questions')} × {pipelines.length}{t('개 구성', ' configurations')}</strong> :
                   <input disabled={pending} value={query} placeholder={t('문서에 대해 질문하세요', 'Ask about your documents')} maxLength={500}
-                    aria-label={t('질문', 'Question')} list="pg-examples" onChange={e => { invalidate('one'); setQuery(e.target.value); }}/>}
+                    aria-label={t('질문', 'Question')} list="pg-examples" onChange={e => { invalidate('one'); setQuery(e.target.value); setLinkQuestion(false); }}/>}
                 <datalist id="pg-examples">{examples.map((c,i) => <option key={i} value={c.question}/>)}</datalist>
                 <button className="primary" type="submit" disabled={pending || invalid || (batch ? !validCases(cases, docs) : !query.trim())}>
                   <Play size={18}/>{pending ? t('실행 중', 'Running') : batch ? t('평가 실행', 'Evaluate') : t('비교 실행', 'Compare now')}</button>
               </div>
+              {!batch && showContext && <label className="pg-flex pg-link-question">
+                <input type="checkbox" disabled={pending} checked={linkQuestion} onChange={e => {
+                  invalidate('one'); setLinkQuestion(e.target.checked);
+                }}/>
+                {t('이전 질문의 모델명과 분기 사용', 'Use the product and quarter from the previous question')} · {priorQuestion}
+              </label>}
               {batch && !validCases(cases, docs) && <p>{t('문항을 열어 질문과 정답을 완성하세요.', 'Complete each question and answer above.')}</p>}
-              {docs !== sample.documents && <p>{t('문서 수신 서버', 'Documents sent to')} · {serverOrigin()}</p>}
+              {!builtIn && <p>{t('문서 수신 서버', 'Documents sent to')} · {serverOrigin()}</p>}
             </form>
             {batch ? benchmark && <Benchmark report={benchmark.report} previous={previous} cases={benchmark.input.cases} t={t}/> :
               <div className="pg-columns" aria-live="polite">

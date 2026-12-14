@@ -2,7 +2,7 @@ import { getAdminAPIBaseURL } from '../services/adminService';
 import { getRequiredAdminAuthHeaders } from '../services/authHeaders';
 
 export interface Source { name: string; text: string }
-export interface Question { question: string; expected?: string; source?: string; abstain?: boolean }
+export interface Question { question: string; expected?: string; source?: string; second_source?: string; abstain?: boolean; previous_question?: string }
 export interface Pipeline {
   search: 'keyword' | 'korean'; model: string; chunk_size: number; top_k: number;
   rerank: boolean; min_coverage: number; usd_per_million: number | null;
@@ -14,9 +14,13 @@ export interface Evidence {
   answer_start: number; answer_end: number;
 }
 export interface Answer {
-  answer: string; evidence: Evidence | null; passed: boolean | null; reason: string;
+  answer: string; evidence: Evidence | null; citations?: Evidence[]; failed_part?: number;
+  resolved_question?: string; passed: boolean | null; reason: string;
   latency_ms: number; status: 'matched' | 'insufficient' | 'error';
-  trace: { text: string; start: number; source: string; rank: number; score: number; coverage: number }[];
+  trace: { text: string; start: number; source: string; rank: number; score: number; coverage: number;
+    filter_reason?: string; missing?: string[]; context?: string[]; conflict_sources?: string[];
+    part?: number; position?: number;
+  }[];
   tokens: number | null; cost: number | null;
 }
 interface Summary {
@@ -76,8 +80,8 @@ export function download(name: string, body: unknown) {
 export function draftQuestions(files: Source[]): Question[] {
   const items: Question[] = [];
   for (const file of files) {
-    for (const line of file.text.split(/\r?\n/)) {
-      const fields = /^\s*[-*]?\s*([^:：]{2,160})[:：]\s*(.{1,300})$/.exec(line);
+    for (const line of file.text.split(/\r?\n|[;；|]\s*(?=[^:：;；|\r\n]{1,100}[:：](?!\/\/)\s*\S)/)) {
+      const fields = /^\s*[-*]?\s*([^:：]{2,160})(?:(?<!\d)[:：]|[:：](?!\d))(?!\/\/)\s*(.{1,300})$/.exec(line);
       if (fields && fields[1]?.trim() && fields[2]?.trim()) {
         items.push({ question: fields[1].trim() + '?', expected: fields[2].trim(), source: file.name });
         if (items.length >= 30) return items;
@@ -133,8 +137,12 @@ export const letter = (i: number) => String.fromCharCode(65 + i);
 export function validCases(cases: Question[], docs: Source[]) {
   return Array.isArray(cases) && cases.length > 0 && cases.length <= 30 && cases.every(c =>
     c && typeof c.question === 'string' && c.question.trim() && c.question.length <= 500
+    && (c.previous_question === undefined || (typeof c.previous_question === 'string'
+      && c.previous_question.trim() && c.previous_question.length <= 500))
     && (c.abstain === undefined || typeof c.abstain === 'boolean')
-    && (c.abstain ? !c.expected && !c.source :
+    && (c.second_source === undefined || (c.source && c.question.includes('각각')
+      && docs.some(d => d.name === c.second_source)))
+    && (c.abstain ? !c.expected && !c.source && !c.second_source :
       typeof c.expected === 'string' && c.expected.trim() && c.expected.length <= 600
       && (!c.source || docs.some(d => d.name === c.source))));
 }

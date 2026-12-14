@@ -4,6 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { ConfigProvider } from '../core/ConfigProvider';
 import { FeatureProvider } from '../core/FeatureProvider';
 import Playground from './Playground';
+import { AnswerView, Benchmark } from './Results';
+import { axe } from '../test/axeHelper';
 import {
   base, draftQuestions, initial, regression, request, savedProfile, splitQuote, storageKey,
   validCases, type Report,
@@ -122,6 +124,71 @@ describe('Playground', () => {
     expect(savedProfile()).toBeNull();
     storage.mockReturnValue('malformed');
     expect(savedProfile()).toBeNull();
+  });
+
+  it('loads the counterexamples without sending documents until the operator runs a query', async () => {
+    const mock = await start();
+    fireEvent.change(screen.getByLabelText('예시 선택'), {target:{value:'challenge'}});
+    expect(mock).toHaveBeenCalledTimes(1);
+    fireEvent.click(button('일괄 평가'));
+    expect(screen.getByText(/30개 문항/)).toBeInTheDocument();
+    fireEvent.click(button('평가 실행'));
+    await screen.findByText('문항별 결과');
+    const payload = JSON.parse(mock.mock.calls[1]?.[1].body);
+    expect(payload.documents).toHaveLength(5);
+    expect(payload.cases).toHaveLength(30);
+    expect(payload.cases.filter((q: {abstain?: boolean}) => q.abstain)).toHaveLength(13);
+  });
+
+  it('only attaches a question on explicit selection and clears it on file changes', async () => {
+    const mock = await start();
+    fireEvent.change(screen.getByLabelText('질문'), {target:{value:'그 모델의 충전 시간은?'}});
+    const checkbox = screen.getByRole('checkbox', {name:/이전 질문/});
+    expect(checkbox).not.toBeChecked();
+    fireEvent.click(checkbox);
+    fireEvent.click(button('비교 실행'));
+    await screen.findAllByText('원문 일치');
+    const data = JSON.parse(mock.mock.calls[1]?.[1].body);
+    expect(data.cases[0].previous_question).toBe(sample.cases[0]?.question);
+    fireEvent.change(screen.getByLabelText('예시 선택'), {target:{value:'challenge'}});
+    fireEvent.change(screen.getByLabelText('질문'), {target:{value:'그 모델의 충전 시간은?'}});
+    expect(screen.queryByText(/이전 질문의 모델명/)).toBeNull();
+  });
+
+  it('filters changed and newly failing rows with original numbering and accessible controls', async () => {
+    const bad = {...row, status:'insufficient' as const, trace:[], evidence:null, answer:'', reason:'conflicting_evidence', passed:false};
+    const previous = {...report,results:[result, result]};
+    const changed = {...report,results:[
+      {...result,rows:[bad, result.rows[0]!]},
+      {...result,rows:[result.rows[0]!,result.rows[0]!]},
+    ]};
+    const {container}=render(<Benchmark report={changed} previous={previous}
+      cases={[{question:'요금은?',expected:'50 kg'}, {question:'중량은?',expected:'50 kg'}]} t={ko=>ko}/>);
+    fireEvent.click(screen.getByRole('button',{name:/새 실패/}));
+    expect(screen.getByText('1. 요금은?')).toBeInTheDocument();
+    expect(screen.queryByText('2. 중량은?')).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:/결과 차이/}));
+    fireEvent.change(screen.getByLabelText('질문 검색'),{target:{value:'중량'}});
+    expect(screen.getByText(/조건에 맞는 문항/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:/전체/}));
+    expect(screen.getByText('2. 중량은?')).toBeInTheDocument();
+    const scan = await axe(container, {rules:{'color-contrast':{enabled:false}}});
+    expect(scan.violations.map(v=>v.id)).toEqual([]);
+  });
+
+  it('highlights distinct spans and distinguishes scoring errors from exact text', () => {
+    const second={...evidence,source:'guide', quote:'🤖 기준: 10 kg'};
+    const paired={...row,trace:[],evidence:null,citations:[evidence,second],answer:'50 kg, 10 kg'};
+    const {container, rerender} = render(<AnswerView row={paired} spec={base} t={ko=>ko}/>);
+    expect(Array.from(container.querySelectorAll('mark'),node=>node.textContent)).toEqual(['50 kg','10 kg']);
+    rerender(<AnswerView row={{...paired,passed:false,reason:'wrong_source'}} spec={base} t={ko=>ko}/>);
+    expect(screen.getByText('채점 실패')).toBeInTheDocument();
+    expect(screen.queryByText('항목별 원문 일치')).toBeNull();
+  });
+
+  it('avoids inventing draft questions from times and URL schemes', () => {
+    expect(draftQuestions([{name:'q',text:'https://example.org\nMeeting at 09:00\n가격: 3 USD | 속도: 2 m/s'}]))
+      .toEqual([{question:'가격?',expected:'3 USD',source:'q'},{question:'속도?',expected:'2 m/s',source:'q'}]);
   });
 
   it('rejects a protected request before network access without a key', async () => {

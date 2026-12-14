@@ -41,6 +41,8 @@ make playground
 
 원문 일치는 인용한 문자열이 문서에 있음을 뜻합니다. 질문에 대한 의미상 정답 여부는 별도로 판정해야 합니다. Playground는 입력한 문서만 검색합니다. 기존 벡터 DB를 쓰는 채팅은 `/bot`에서 사용할 수 있습니다.
 
+**다른 표현과 상충하는 자료도 시험해 보세요.** 예시 선택에서 **조건과 충돌 · 30문항**을 골라 두 방식의 결과가 다른 문항만 볼 수 있습니다. `make eval EVAL_ARGS="--sample-corpus"`는 원본 제품 사양서와 분기 보고서에서 복수 출처와 후속 질문까지 확인합니다.
+
 [설정과 평가 방법](docs/playground.md) · [샘플 데이터](frontend/src/playground/sample.json) · [공개 데이터 평가 결과와 한계](docs/release-readiness/rag-quality-results.md) · [기여 방법](CONTRIBUTING.md)
 
 ### 아키텍처 한눈에 보기
