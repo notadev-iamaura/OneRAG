@@ -14,6 +14,7 @@ from .korean_calendar_evidence import (
     more_precise_date,
     office_holder,
     remaining_conditions,
+    term_start,
 )
 from .korean_corroborated_evidence import _verified, select_supported_extent
 from .korean_evidence_safety import _inside_identifier, safe_extent, safe_mention
@@ -52,6 +53,7 @@ from .korean_source_focus import (
     complete_definition,
     different_designator,
     direct_definition,
+    graduation_record,
     named_birth_record,
     named_heading,
     statement_scope,
@@ -113,7 +115,7 @@ def rerank(question: str, readings: list[Reading]) -> list[Reading]:
             penalty += 8
         elif event and item.support > 0 and item.span.score > 8:
             penalty -= 5
-        if direct_definition(question, item) is not None:
+        if direct_definition(question, item) is not None or graduation_record(question, item):
             penalty -= 5
         if parent_of_different_person(question, doc["title"], doc["content"], item.span.quote):
             penalty += 5
@@ -144,6 +146,8 @@ def rerank(question: str, readings: list[Reading]) -> list[Reading]:
             )
         ):
             penalty -= 5
+        if term_start(question, item):
+            penalty -= 6
         if more_precise_date(question, item, readings):
             penalty -= 4
         answer = item.span.answer
@@ -959,6 +963,7 @@ async def _ask(
 
 
 async def read(model: Any, question: str, readings: list[Reading]) -> Row | None:
+    all_readings = readings
     readings = rerank(question, readings)
     if not question.strip():
         raise ValueError("Empty question")
@@ -978,6 +983,19 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
             return None
         return _finalize(question, tenures[0], vars(tenures[0].span))
     first = readings[0]
+    if start := term_start(question, first):
+        # A first-ranked birth date is not an accession date. Preserve the
+        # named lead and abstain on conflicting terms for this same request.
+        for other in all_readings:
+            if other is first:
+                continue
+            other_start = term_start(question, other)
+            if other_start and (
+                other_start["answer"] != start["answer"]
+                or other.document["title"] != first.document["title"]
+            ):
+                return None
+        return _finalize(question, first, start, keep_position=True)
     if heading := named_heading(question, first):
         return _finalize(question, first, heading)
     agreed = agreed_source(question, readings)

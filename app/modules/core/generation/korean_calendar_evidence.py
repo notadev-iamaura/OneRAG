@@ -43,6 +43,68 @@ def office_holder(question: str, quote: str, answer: str) -> bool:
     return False
 
 
+_ACCESSION = re.compile(
+    r"^\s*([가-힣]{2,15})[은는이가]\s+(?:몇\s*년(?:도)?에?|언제|어느\s*해에?)\s+"
+    r"(대통령|총리|시장|감독|회장|대표|의장|총장)[이가]\s*(?:되었|됐)(?:는가|나요|습니까|어|을까)[?？]?\s*$"
+)
+
+
+def term_start(question: str, item: Reading) -> Row | None:
+    """Find a proposed start year in a titled biography, even when birth scored highest."""
+    request = _ACCESSION.fullmatch(question)
+    if not request or item.support <= 2:
+        return None
+    name, role = request.groups()
+    title = item.document["title"].strip()
+    if title == name:
+        owner = re.escape(name)
+    elif title.endswith(" " + name) and len(title) <= 60:
+        owner = re.escape(title[: -len(name)]) + r"(?:[가-힣]{1,15} ){0,3}" + re.escape(name)
+    else:
+        return None
+    body = item.document["content"]
+    # Bind an implicit subject only across the adjacent, named biographical lead.
+    lead = re.match(
+        r"\s*(?:"
+        + owner
+        + r"(?:\([^()\n]{0,100}\))?[은는이가]\s+[^.!?\n]{0,60}?"
+        + role
+        + r"이다\.\s+|"
+        + owner
+        + r"[은는이가]\s+)"
+        + r"(\d{4})년부터\s+(\d{4})년까지\s+(?:제\s*\d+대\s+)?"
+        + role
+        + r"\s*직을\s+맡(?:았다|았으며|았고)(?:[.,\s]|$)",
+        body,
+    )
+    if not lead or int(lead[1]) >= int(lead[2]):
+        return None
+    for span in (item.span, *item.alternatives):
+        if (
+            span.score > 4
+            and span.start == lead.start(1)
+            and span.answer == lead[1] + "년"
+            and lead.end() - 1 <= span.quote_end <= 480
+            and not re.search(
+                r"대행|임시|후보|예정|허위|오보|거짓|정정|가정|가상|아니|부인|반박|추정|취소|않|못|사칭|소문|가짜",
+                body[: span.quote_end],
+            )
+        ):
+            return {**vars(span), "quote_start": 0, "quote": body[: span.quote_end]}
+    return None
+
+
+def lifespan_year(question: str, answer: str, before: str, after: str) -> bool:
+    """A birth year inside parentheses is not a term of office."""
+    return bool(
+        (request := _ACCESSION.fullmatch(question))
+        and re.fullmatch(r"\d{4}년?(?:\s*\d{1,2}월\s*\d{1,2}일)?", answer)
+        and re.search(re.escape(request[1]) + r"\s*\([^()\n]{0,90}$", before)
+        and re.match(r"년?(?:\s*\d{1,2}월\s*\d{1,2}일)?\s*[~∼–-]", after)
+        and not re.search(r"임기|재임|재직|당선|취임|" + request[2], before)
+    )
+
+
 def more_precise_date(question: str, item: Reading, others: list[Reading]) -> bool:
     """Prefer an attested day over a bare year for the same named subject and year."""
     if not re.search(r"언제|일자|날짜", question) or re.search(

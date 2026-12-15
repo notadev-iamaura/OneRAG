@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.modules.core.generation.korean_calendar_evidence import term_start
 from app.modules.core.generation.korean_fact_scope import unsupported_scope
 from app.modules.core.generation.korean_joint_reader import (
     Reading,
@@ -18,6 +19,7 @@ from app.modules.core.generation.korean_joint_reader import (
 from app.modules.core.generation.korean_question_constraints import relation_supported
 from app.modules.core.generation.korean_source_focus import (
     agreed_source,
+    graduation_record,
     named_birth_record,
     statement_scope,
 )
@@ -407,3 +409,114 @@ def test_predecessor_mentioned_again_after_a_successors_election():
     assert unsupported_scope("새별은 언제 시장이 되었는가?", "2012년", quote, 0, "새별")
     quote = "2012년 그의 후계자로 가온이 당선되었다."
     assert not unsupported_scope("가온은 언제 시장이 되었는가?", "2012년", quote, 0, "가온")
+
+
+@pytest.mark.parametrize(
+    ("question", "word", "blocked"),
+    [
+        ("이 빛의 파장은?", "노란빛보다 파장이 길고 붉은빛보다는 짧다", True),
+        ("두 번째 다리의 길이는 얼마인가요?", "첫 다리보다 길다", True),
+        ("여름철 수온은 어떤가?", "봄보다 높다", False),
+        ("두 다리의 길이를 비교하면?", "첫 다리보다 길다", False),
+        ("평균 온도는?", "낮보다 12도 낮다", False),
+        ("높이는 몇 미터인가?", "원래보다 두 미터 높다", False),
+        ("속력은?", "이전보다 두 배 빠르다", False),
+        ("강의 깊이는?", "평균 수심 4m", False),
+    ],
+)
+def test_physical_value_and_comparison_have_different_evidence_requirements(
+    question, word, blocked
+):
+    body = "실측 결과 " + word + "."
+    assert unsupported_scope(question, word, body, body.index(word), "측정") is blocked
+    if blocked:
+        assert literal(question, sample(body, word), word) is None
+
+
+@pytest.mark.asyncio
+async def test_education_prefers_attested_graduation_over_an_occupation():
+    q = "안하늘의 학력은?"
+    school = "은빛대학교"
+    degree = school + "를 졸업"
+    text = degree + "하고 기자로 일했다."
+    title = "안하늘 (언론인)"
+    entry = sample("안하늘은 기자이다.", "기자", title=title)
+    study = sample(text, school, degree, title=title, key="study")
+    study = replace(study, alternatives=(replace(study.alternatives[0], score=9),))
+    assert rerank(q, [entry, study]) == [study]
+    result = await read(AsyncMock(), q, [entry, study])
+    assert result["source_id"] == "study" and result["quote"] == text
+    assert result["answer"] == text[result["start"] : result["end"]] == degree
+    assert literal("안하늘이 졸업한 학교명만 알려줘", study, school)["answer"] == school
+
+
+def test_education_needs_a_matching_owner_completed_study_and_the_exact_phrase():
+    q = "안하늘의 학력은?"
+    school = "은빛대학교"
+    degree = school + "를 졸업"
+    text = degree + "했다."
+    entry = sample(text, school, degree, title="안하늘")
+    assert graduation_record(q, entry)["answer"] == degree
+    assert not graduation_record("안하늘의 최종 학위는?", entry)
+    assert not graduation_record("안하늘의 학력은?", replace(entry, alternatives=()))
+    assert not graduation_record(q, replace(entry, support=0))
+    assert not graduation_record(q, sample(text, school, degree, title="한하늘"))
+    for context in (
+        "문바다는 " + text,
+        degree + "하고 싶었다.",
+        degree + "했다는 소문은 허위였다.",
+    ):
+        assert not graduation_record(q, sample(context, school, degree, title="안하늘"))
+
+
+@pytest.mark.asyncio
+async def test_accession_uses_a_supported_term_with_its_named_lead_and_ignores_a_birth_year():
+    q = "별하늘은 몇 년도에 시장이 되었는가?"
+    title = "별하늘"
+    text = "별하늘(1950년 3월 4일 ~ )은 초대 시장이다. 1996년부터 2000년까지 시장직을 맡았다."
+    bio = sample(text, "1950년", "1996년", title=title, key="term")
+    later = sample("2001년 그의 후임으로 새로운 시장이 당선되었다.", "2001년", title=title)
+    assert rerank(q, [later, bio]) == [bio]
+    row = await read(AsyncMock(), q, [later, bio])
+    assert row["answer"] == text[row["start"] : row["end"]] == "1996년"
+    assert row["source_id"] == "term" and row["quote"] == text
+    assert literal(q, bio, "1950년") is None
+    assert not term_start(q, replace(bio, alternatives=()))
+    assert not term_start("별하늘은 언제 시장직을 그만두었는가?", bio)
+    assert not term_start("별하늘은 언제 회장이 되었는가?", bio)
+    assert not term_start("별하늘은 언제 다시 시장이 되었는가?", bio)
+    assert not term_start("다른이는 언제 시장이 되었는가?", bio)
+
+
+@pytest.mark.asyncio
+async def test_term_conflict_even_outside_the_shortlist_abstains():
+    q = "윤바다는 언제 감독이 되었나요?"
+
+    def term(year, key):
+        body = year + "부터 2016년까지 감독직을 맡았다."
+        return sample("윤바다는 " + body, year, title="윤바다", key=key)
+
+    a, b = term("2010년", "a"), term("2012년", "b")
+    assert term_start(q, a) and term_start(q, b)
+    assert await read(AsyncMock(), q, [a, b]) is None
+    for prefix in ("김나무는 ", "윤바다의 후임자는 ", "윤바다는 임시 "):
+        text = prefix + "2011년부터 2016년까지 감독직을 맡았다."
+        assert not term_start(q, sample(text, "2011년", title="윤바다"))
+    assert not term_start(q, term("2017년", "c"))
+    assert not term_start(q, replace(a, support=0))
+
+
+def test_biography_requires_the_same_full_name_and_preserves_real_term_labels():
+    q = "미르는 언제 의장이 되었나요?"
+    text = "하늘 푸른 미르(1955년 ~ )는 의장이다. 1990년부터 2001년까지 의장직을 맡았다."
+    item = sample(text, "1955년", "1990년", title="하늘 미르")
+    assert term_start(q, item)["answer"] == "1990년"
+    assert not term_start(q, sample(text, "1955년", "1990년", title="별빛 미르"))
+    body = "의장 미르(1990년~2001년)"
+    assert not unsupported_scope(q, "1990년", body, body.index("1990년"), "미르")
+    assert not term_start(
+        q,
+        sample(
+            text.replace("맡았다.", "맡았다는 소문이다."), "1955년", "1990년", title="하늘 미르"
+        ),
+    )

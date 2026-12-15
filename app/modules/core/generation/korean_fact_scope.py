@@ -2,6 +2,8 @@
 
 import re
 
+from .korean_calendar_evidence import lifespan_year
+
 _AREA = re.compile(r"(?<!\w)([가-힣]{2,14})\s+전역")
 _SINGLE_PERIOD = re.compile(
     r"(?<![가-힣\d])(작년|지난해|올해|재작년|20\d\d년)\s*(?:[1-9]|1[0-2])월(?:에는|에|부터|의|\s)"
@@ -12,6 +14,30 @@ _RENAME = re.compile(
 _NAME_PAIR = re.compile(
     r"(?<!\w)(\w{2,30}?)(?:이|가|은|는)\s*['‘“]?(\w{2,30}?)['’”]?(?:으로|로)\s*(?:이름|명칭|상호)을\s*(?:변경|바)"
 )
+
+
+_VALUE_REQUEST = re.compile(
+    r"(?:길이|면적|높이|지름|깊이|넓이|파장|주파수|밀도|농도|온도|부피|무게|질량|압력|속력|속도)"
+    r"[은는이가]?\s*(?:(?:얼마(?:인가요?|입니까|야|인지)?|몇\s*[가-힣a-zA-Z㎝㎞㎏]{1,10})\s*)?[?？]?$"
+)
+_COMPARATIVE = re.compile(
+    r"보다(?:는)?\s*[^.!?。]{0,24}(?:길|짧|높|낮|넓|좁|깊|얕|크|작|빠르|느리|무겁|가볍)"
+)
+
+
+def _comparison_without_value(question: str, answer: str) -> bool:
+    """A comparison alone does not quantify a property. Preserve relative and verbal measures."""
+    return bool(
+        _VALUE_REQUEST.search(question.rstrip())
+        and not re.search(r"보다|비교|차이|어느\s*(?:쪽|것)|얼마나\s*더", question)
+        and _COMPARATIVE.search(answer)
+        and not re.search(
+            r"\d|배(?:로|가|만큼|이다|[.,\s]|$)|절반|반절|분의|갑절|"
+            r"(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|[일이삼사오육칠팔구십백천만]{1,16})\s*"
+            r"(?:미터|센티|그램|킬로|톤|도|헤르츠)",
+            answer,
+        )
+    )
 
 
 def _reversed_rename(question: str, quote: str) -> bool:
@@ -69,6 +95,8 @@ def _different_event(
         and subject[1] not in quote
         and re.match(r"^\s*(?:일반적인|흔한|주요|주된)\s*원인", quote)
     ):
+        return True
+    if lifespan_year(question, answer, before, after):
         return True
     # A new incumbent's election does not date the predecessor's accession.
     if (
@@ -149,6 +177,9 @@ def unsupported_scope(question: str, answer: str, quote: str, start: int, title:
             answer,
         ):
             return True
+
+    if _comparison_without_value(question, answer):
+        return True
 
     # A count alone cannot quantify a named physical property.
     if re.search(

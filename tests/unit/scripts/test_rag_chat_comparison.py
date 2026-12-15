@@ -4,6 +4,7 @@ from copy import deepcopy
 import pytest
 
 from app.modules.core.agent.extractive_reader import ExtractiveReaderConfig
+from scripts import rag_chat_model_comparison as comparison
 from scripts import rag_chat_panels as panels
 from scripts import rag_growth_tydi_ko as td
 from scripts.rag_chat_model_comparison import passes, profiles
@@ -18,6 +19,29 @@ def test_models_use_the_same_checkpoint_and_fixed_limits(dataset, depth, tmp_pat
     assert (old.top_k, new.top_k) == depth
     assert old.evidence_policy == "checked_korean_span"
     assert new.evidence_policy == "joint_korean_span"
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "korean_fact_scope.py",
+        "korean_calendar_evidence.py",
+        "korean_source_focus.py",
+        "korean_evidence_selection.py",
+        "english_span_reader.py",
+        "rag_growth_gate.py",
+        "rag_growth_tydi_ko.py",
+    ],
+)
+def test_code_hash_detects_changes_in_reader_and_grading_helpers(monkeypatch, filename):
+    original = comparison.code_hash()
+    digest = comparison.file_sha256
+
+    def changed(path):
+        return "0" * 64 if path.name == filename else digest(path)
+
+    monkeypatch.setattr(comparison, "file_sha256", changed)
+    assert comparison.code_hash() != original
 
 
 def test_no_rounding_or_trade_offs():

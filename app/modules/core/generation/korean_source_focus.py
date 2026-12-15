@@ -461,6 +461,47 @@ def _quoted_person(question: str, item: Reading, row: Row) -> Row | None:
     return dict(vars(span))
 
 
+def graduation_record(question: str, item: Reading) -> Row | None:
+    """Prefer a completed qualification over a job title in a named person's biography."""
+    request = re.fullmatch(
+        r"([가-힣]{2,12}?)(?:의|은|는)?\s+학력(?:은|이)?\s*(?:무엇(?:인가요?|입니까)?)?[?？]?",
+        question.strip(),
+    )
+    span = item.span
+    if (
+        not request
+        or item.support <= 2
+        or span.score <= 8
+        or not re.fullmatch(r"[가-힣]{2,20}(?:대학교|대학|고등학교|중학교|초등학교)", span.answer)
+        or not re.fullmatch(
+            re.escape(request[1]) + r"(?:\s*\([^()\n]{1,30}\))?", item.document["title"]
+        )
+        or _NEGATED.search(span.quote)
+        or re.search(
+            r"예정|취소|의혹|중퇴|제적|가정|못|않|거짓|허위|사칭|논란|부인|희망|싶|계획|나면|바람|소문",
+            span.quote,
+        )
+    ):
+        return None
+    # An omitted subject is only unambiguous at the start of the article passage.
+    prefix = item.document["content"][: span.start].strip()
+    if prefix and not re.fullmatch(re.escape(request[1]) + r"[은는이가]", prefix):
+        return None
+    for alt in item.alternatives:
+        if (
+            alt.start == span.start
+            and alt.score > 4
+            and alt.end <= span.quote_end
+            and re.fullmatch(re.escape(span.answer) + r"[을를]\s*졸업", alt.answer)
+            and re.match(
+                r"(?:했다|하였다|하고|했으며|한\s+후)(?:[.,\s]|$)",
+                item.document["content"][alt.end :],
+            )
+        ):
+            return {**vars(span), "answer": alt.answer, "end": alt.end}
+    return None
+
+
 def predicate_span(question: str, item: Reading, selected: Row) -> Row:
     """Keep the subject of a winning predicate and the complement of a purpose phrase."""
     answer = selected["answer"]
@@ -478,6 +519,10 @@ def predicate_span(question: str, item: Reading, selected: Row) -> Row:
             for s in (item.span, *item.alternatives)
         ):
             return {**selected, "answer": purpose[1], "end": start + purpose.end(1)}
+
+    if answer == item.span.answer and start == item.span.start:
+        if record := graduation_record(question, item):
+            return record
 
     if (
         answer.endswith(" 주도")
