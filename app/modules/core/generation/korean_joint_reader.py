@@ -33,6 +33,7 @@ from .korean_literal_choice import (
 from .korean_mention_coverage import adjacent_attribution
 from .korean_mention_coverage import select as select_mention
 from .korean_question_constraints import (
+    attribution_conflict,
     incompatible,
     missing_subject,
     numbered_office,
@@ -47,6 +48,7 @@ from .korean_source_focus import (
     different_designator,
     direct_definition,
     named_heading,
+    statement_scope,
 )
 from .korean_span_reader import SpanAnswer
 
@@ -96,7 +98,12 @@ def rerank(question: str, readings: list[Reading]) -> list[Reading]:
         margin = min(12.0, max(-12.0, item.span.score))
         penalty = 2.0 if missing_subject(question, doc["title"], doc["content"]) else 0.0
         event = biographical_date(question, doc["title"], vars(item.span))
-        if event < 0:
+        if event < 0 or attribution_conflict(
+            question,
+            doc["title"],
+            doc["content"],
+            doc["content"][item.span.end : item.span.end + 32],
+        ):
             penalty += 8
         elif event and item.support > 0 and item.span.score > 8:
             penalty -= 5
@@ -776,6 +783,7 @@ def _finalize(
     if not keep_position:
         selected = _best_mention(question, item, selected)
     selected = calendar_context(question, item, selected)
+    selected = statement_scope(question, item, selected)
     if selected["start"] == item.span.start and selected["answer"] == item.span.answer:
         selected = direct_definition(question, item) or selected
     if _inside_identifier(doc["content"], selected["start"], selected["end"]):
@@ -783,6 +791,13 @@ def _finalize(
     quote = selected["quote"]
     left = selected["quote_start"]
     if uncertain_date(question, quote, selected["start"] - left, selected["end"] - left):
+        return None
+    if attribution_conflict(
+        question,
+        doc["title"],
+        doc["content"],
+        doc["content"][selected["end"] : selected["end"] + 32],
+    ):
         return None
     if biographical_date(question, doc["title"], selected) < 0 or different_designator(
         question, quote

@@ -183,6 +183,36 @@ _DATE_TIME = re.compile(
 _COUNT_NOUN = re.compile(r"(\d+(?:,\d{3})*(?:만|억)?\s*(?:개|명|곳|건|종|대))\s+([가-힣]{2,12})")
 
 
+def statement_scope(question: str, item: Reading, selected: Row) -> Row:
+    """Keep modal and time qualifiers unless the request has already fixed their meaning."""
+    answer = selected["answer"]
+    start = selected["start"]
+    if item.support <= 0:
+        return selected
+    rate = re.fullmatch(r"(연|월)\s+(\d+(?:\.\d+)?%)", answer)
+    if (
+        rate
+        and item.span.answer == answer
+        and re.search(r"(?<![가-힣0-9])" + rate[1] + r"\s+[가-힣]{2,}", question)
+    ):
+        if not re.search(r"간격|비교|대비|각각|주기|매달|변경", question) and any(
+            s.start == start + rate.start(2) and s.end == selected["end"] and s.answer == rate[2]
+            for s in (item.span, *item.alternatives)
+        ):
+            return {**selected, "answer": rate[2], "start": start + rate.start(2)}
+    if re.search(r"이유|원인|왜\s", question) and answer == item.span.answer:
+        prefix = selected["quote"][: start - selected["quote_start"]]
+        qualifier = re.search(
+            r"(?:원인|이유)(?:은|는|이|가)\s*(보통|주로|대개|흔히|때때로)\s+$", prefix
+        )
+        if qualifier:
+            at = selected["quote_start"] + qualifier.start(1)
+            for other in item.alternatives:
+                if other.start == at and other.end == selected["end"] and other.score > 4:
+                    return {**selected, "start": at, "answer": other.answer}
+    return selected
+
+
 def asked_extent(question: str, item: Reading, selected: Row) -> int | None:
     """Return the length of a complete date or count when followed by a redundant qualifier."""
     answer = selected["answer"]

@@ -25,7 +25,9 @@ BASELINE = "checked_korean_span"
 CANDIDATE = "joint_korean_span"
 
 
-def profiles(dataset: str, reader_dir: Path, verifier_dir: Path, device: str) -> tuple[Row, Row]:
+def profiles(
+    dataset: str, reader_dir: Path, verifier_dir: Path, device: str, *, expand_articles: bool = False
+) -> tuple[Row, Row]:
     if dataset not in ("klue", "tydi"):
         raise ValueError("Unsupported dataset")
     common = {"device": device, "sufficiency_model_dir": str(verifier_dir.resolve())}
@@ -42,7 +44,8 @@ def profiles(dataset: str, reader_dir: Path, verifier_dir: Path, device: str) ->
             **common,
             "implementation": "generative",
             "boundary_model_dir": reader,
-            "top_k": 4 if dataset == "klue" else 8,
+            "top_k": 4 if dataset == "klue" and not expand_articles else 8,
+            "expand_articles": dataset == "klue" and expand_articles,
             "evidence_policy": CANDIDATE,
         },
     )
@@ -121,7 +124,9 @@ async def run(args: argparse.Namespace) -> Row:
     else:
         panel = rebuild_round(args.round, args.dataset, args.source, prepared_dir=args.prepared_dir)
     docs = panel["corpus"]
-    base, candidate = profiles(args.dataset, args.reader_dir, args.verifier_dir, args.device)
+    base, candidate = profiles(
+        args.dataset, args.reader_dir, args.verifier_dir, args.device, expand_articles=True
+    )
     models = {"reader": model_files(args.reader_dir), "verifier": model_files(args.verifier_dir)}
     retriever: Any
     if args.dataset == "tydi":
@@ -130,7 +135,9 @@ async def run(args: argparse.Namespace) -> Row:
         )
 
         models["embedding"] = model_files(args.embedding_dir)
-        retriever = KoreanHybridPassageRetriever(docs, args.embedding_dir, device=args.device)
+        retriever = KoreanHybridPassageRetriever(
+            docs, args.embedding_dir, device=args.device, balanced_depth=candidate["top_k"]
+        )
     else:
         retriever = PublicArticleRetriever(Corpus(docs), {d["id"]: d["content"] for d in docs})
     if not all("model.safetensors" in files for files in models.values()):

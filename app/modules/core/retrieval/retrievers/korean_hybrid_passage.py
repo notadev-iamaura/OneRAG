@@ -21,6 +21,28 @@ def fuse_rankings(lexical: list[str], dense: list[str], *, prefer_dense: bool) -
     return scores
 
 
+def reserve_balanced_result(
+    scores: dict[str, float], balanced: dict[str, float], depth: int
+) -> dict[str, float]:
+    """Keep the leading semantic hits and reserve one slot for the balanced ranking."""
+    if depth < 2:
+        raise ValueError("A balanced slot needs at least two results")
+    if scores.keys() != balanced.keys():
+        raise ValueError("The two rankings must cover the same passages")
+    if len(scores) <= depth:
+        return scores
+    ordered = sorted(scores, key=lambda key: (-scores[key], key))
+    kept = set(ordered[: depth - 1])
+    extra = min((key for key in balanced if key not in kept), key=lambda key: (-balanced[key], key))
+    boundary = scores[ordered[depth - 1]]
+    upper = scores[ordered[depth - 2]]
+    # Never move a member of the leading group or change an exact tie.
+    promoted = (upper + boundary) / 2
+    if extra == ordered[depth - 1] or not boundary < promoted < upper:
+        return scores
+    return {**scores, extra: promoted}
+
+
 class KoreanHybridPassageRetriever(LocalSpanRetriever):
     def __init__(
         self,
@@ -29,8 +51,12 @@ class KoreanHybridPassageRetriever(LocalSpanRetriever):
         device: str = "cpu",
         *,
         prefer_dense: bool = False,
+        balanced_depth: int | None = None,
     ):
+        if balanced_depth is not None and balanced_depth < 2:
+            raise ValueError("A balanced slot needs at least two results")
         self.prefer_dense = prefer_dense
+        self.balanced_depth = balanced_depth
         records = {}
         for d in docs:
             if not all(isinstance(d.get(k), str) for k in ("id", "title", "content")):
@@ -80,4 +106,7 @@ class KoreanHybridPassageRetriever(LocalSpanRetriever):
         vector = self.encode(["query: " + question])[0]
         dense = [self.ids[i] for i in np.argsort(-(self.vectors @ vector), kind="stable")[:depth]]
         scores = fuse_rankings(lexical, dense, prefer_dense=self.prefer_dense)
+        if self.prefer_dense and self.balanced_depth is not None:
+            balanced = fuse_rankings(lexical, dense, prefer_dense=False)
+            scores = reserve_balanced_result(scores, balanced, self.balanced_depth)
         return lexical, sorted(scores, key=lambda key: (-scores[key], key)), scores

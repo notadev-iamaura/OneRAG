@@ -36,8 +36,49 @@ def numbered_office(question: str, quote: str) -> bool | None:
     return None
 
 
+_NAMED_ROLE = re.compile(
+    r"^\s*([가-힣]{3,4})\s+(?:교수|박사|판사|변호사|기자|의원|원장|회장|대표|감독|장관|위원장|연구위원)(?:은|는|이|가|의)\s"
+)
+_LOCATION_REQUEST = re.compile(
+    r"(?:발생지|기원지|고향|출생지|발상지|소재지|위치|개최지|본거지)(?:은|는|가|이)?\s*(?:어디|어느|[?？])"
+)
+
+
+def attribution_conflict(question: str, title: str, body: str, after: str) -> bool:
+    """A time expression cannot establish a place, or another person's article a named role."""
+    who = _NAMED_ROLE.match(question)
+    if (
+        who
+        and not who[1].endswith(("의", "담당", "학교", "위원회", "나라"))
+        and who[1] not in title
+        and who[1] not in body
+    ):
+        return True
+    if _LOCATION_REQUEST.search(question) and re.match(
+        r"\s*(?:당시|시대|재위|집권|사후|생전)", after
+    ):
+        return True
+    return False
+
+
+def partial_relief(question: str, quote: str) -> bool:
+    """A partial reduction explicitly assigned to one group is not a full exemption."""
+    if not re.search(r"면제|전액\s*(?:감면|지원)", question) or re.search(
+        r"여부|일부|부분|이외|제외|아닌|비교|차이|받지", question
+    ):
+        return False
+    if not re.search(r"감면|면제|지원", quote):
+        return False
+    assigned = re.findall(r"(?<![가-힣])([가-힣]{3,12})(?:은|는)\s*(\d{1,3})%", quote)
+    for label, rate in assigned:
+        if 0 < int(rate) < 100 and re.match(re.escape(label) + r"(?:의|에서|은|는)?\s", question):
+            if re.search(re.escape(label) + r"\s+(?:이외|외|제외)[^.!?\n]{0,20}100%", quote):
+                return True
+    return False
+
+
 def incompatible(question: str, quote: str, title: str, body: str) -> bool:
-    if numbered_office(question, quote) is False:
+    if numbered_office(question, quote) is False or partial_relief(question, quote):
         return True
     if re.search(r"공식\s*(?:종교|언어|명칭|입장|발표|기록)", question) and not re.search(
         r"공식|국교|공용어|법정|정식", quote

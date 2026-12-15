@@ -112,8 +112,114 @@ def _comparison(question: str, body: str) -> tuple[int, int, int, int] | None:
     return left, answer.start(1), answer.end(1), right
 
 
+_DAY_PART = r"(?:\d{4}년\s*)?(?:\d{1,2}월\s*)?\d{1,2}일"
+_INTERVAL = re.compile(rf"(?<!\d)({_DAY_PART})\s*부터\s*({_DAY_PART})\s*까지")
+
+
+def date_endpoint(question: str, item: Reading, row: Row) -> Row:
+    """Isolate the requested endpoint of one explicit interval without moving the citation."""
+    if item.support <= 0 or re.search(r"기간|얼마|며칠|일수|각각|얼마나|몇\s*일간|범위", question):
+        return row
+    begin = bool(re.search(r"시작|개시|개막|첫날|언제부터", question))
+    finish = bool(re.search(r"끝나|끝났|끝난|종료|마감|폐막|마지막|언제까지", question))
+    if begin == finish:
+        return row
+    matches = list(_INTERVAL.finditer(row["quote"]))
+    if len(matches) != 1:
+        return row
+    match = matches[0]
+    a, b = match.span(1 if begin else 2)
+    base = row["quote_start"]
+    # A single, opposite date is a disagreement. Only narrow an existing
+    # answer which actually includes the requested endpoint and its unit.
+    if not (row["start"] <= base + a < base + b <= row["end"]):
+        return row
+    if row["start"] < base + match.start() or row["end"] > base + match.end():
+        return row
+    if not any(
+        s.start == base + a and s.end == base + b and s.score > 0
+        for s in (item.span, *item.alternatives)
+    ):
+        return row
+    return {**row, "answer": row["quote"][a:b], "start": base + a, "end": base + b}
+
+
+_BOUNDARY_MONTH = re.compile(
+    r"(?<![\d가-힣])(?:(작년|지난해|내년|올해|올|\d{4}년)\s*)?(1[0-2]|[1-9])월\s*(초|중순|말)"
+)
+_PERCENT = re.compile(r"(?<![\d.,+\-−])\d+(?:\.\d+)?%(?!포인트|p)")
+_RATE_PREMISE = re.compile(
+    r"([가-힣]{2,12})(?:가|이|은|는)\s*(?:연|월)?\s*(\d+(?:\.\d+)?%)"
+    r"(?:일\s*(?:당시|때)|였을\s*때|이었을\s*때)"
+)
+
+
+def _same_observation(text: str) -> tuple[str, str, str] | None:
+    matches = list(_BOUNDARY_MONTH.finditer(text))
+    if not matches:
+        return None
+    match = matches[-1]
+    if len(text) - match.end() > 50 or re.search(r"[.!?](?!\d)|\n|%", text[match.end() :]):
+        return None
+    year = match[1] or "올해"
+    return ("올해" if year == "올" else year, match[2], match[3])
+
+
+def dated_premise(question: str, item: Reading, row: Row) -> Row:
+    """Keep both percentages in one quote only when their observation dates agree."""
+    condition = _RATE_PREMISE.search(question)
+    if (
+        not condition
+        or re.search(r"작년|지난해|내년|지난달|다음달|이전|이후", question)
+        or item.support <= 2
+        or not _PERCENT.fullmatch(row["answer"])
+        or row["start"] != item.span.start
+        or row["end"] != item.span.end
+        or condition[2] in row["quote"]
+        or len(_PERCENT.findall(question)) != 1
+    ):
+        return row
+    # Separate measures are required. A repeated number or another
+    # observation of the same series cannot establish the condition.
+    target = re.search(
+        r"([A-Z]{2,}\s*(?:비율|비중|지수)|[가-힣]{2,8}(?:율|률|비중))", question[condition.end() :]
+    )
+    if not target or target[1] == condition[1]:
+        return row
+    before = row["quote"][: row["start"] - row["quote_start"]]
+    when = _same_observation(before)
+    if not when or target[1] not in before[-40:] or _YEARS.search(question):
+        return row
+    body = item.document["content"]
+    mentions = [m for m in _PERCENT.finditer(body) if m[0] == condition[2]]
+    if len(mentions) != 1:
+        return row
+    at = mentions[0].start()
+    start = max(0, at - 80)
+    separators = list(re.finditer(r"[.!?](?!\d)|\n", body[start:at]))
+    if separators:
+        start += separators[-1].end()
+    elif start:
+        return row
+    prefix = body[start:at]
+    if condition[1] not in prefix[-40:] or _same_observation(prefix) != when:
+        return row
+    subject = re.escape(condition[1]) + r"(?:이|가|은|는)?\s+"
+    if not re.search(subject + _BOUNDARY_MONTH.pattern + r"\s*(?:연|월)?\s*$", prefix):
+        return row
+    closing = re.search(r"[.!?](?!\d)|\n", body[at:])
+    stop = at + closing.end() if closing else len(body)
+    a, b = min(row["quote_start"], start), max(row["quote_end"], stop)
+    quote = body[a:b]
+    if len(quote) > 480 or re.search(r"아니라|부인|예상|전망|정정|추정|목표|오보|수정|취소", quote):
+        return row
+    return {**row, "quote": quote, "quote_start": a, "quote_end": b}
+
+
 def calendar_context(question: str, item: Reading, chosen: Row) -> Row:
     """Preserve the premise alongside the selected literal in the public quote."""
+    chosen = date_endpoint(question, item, chosen)
+    chosen = dated_premise(question, item, chosen)
     body = item.document["content"]
     if item.support <= 2 or item.span.score <= 4:
         return chosen

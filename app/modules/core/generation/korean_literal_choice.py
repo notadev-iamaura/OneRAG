@@ -459,7 +459,7 @@ def shorter_match(question: str, item: Reading, generated: Row) -> Row | None:
     if (
         interval
         and re.search(r"시작|개시|첫날|되는\s*날짜", question)
-        and not re.search(r"기간|종료|마지막|까지|언제부터 언제", question)
+        and not re.search(r"기간|종료|마지막|까지|언제부터 언제|끝나|끝났|끝난|폐막|마감", question)
     ):
         end = interval.end(1)
     span = item.span

@@ -28,6 +28,7 @@ class ExtractiveReaderConfig:
     rescue_refusals: bool = False
     rescue_span_threshold: float = 4.0
     evidence_policy: str = "original"
+    expand_articles: bool = False
 
     def __post_init__(self) -> None:
         if self.implementation not in {"generative", "en_generative", "ko_encoder", "ko_multi_passage", "en_encoder", "en_multi_passage"}:
@@ -35,6 +36,9 @@ class ExtractiveReaderConfig:
         max_docs = {"en_multi_passage": 6, "ko_multi_passage": 8}.get(self.implementation, 3)
         if self.evidence_policy == "joint_korean_span":
             max_docs = 8
+        if type(self.expand_articles) is not bool or (self.expand_articles and (
+                self.evidence_policy != "joint_korean_span" or self.top_k != 8)):
+            raise ValueError("Article expansion requires joint Korean evidence and top_k=8")
         if not 1 <= self.top_k <= max_docs:
             raise ValueError(f"Extractive reader requires 1 to {max_docs} retrieved chunks")
         if self.implementation in {"generative", "en_generative"}:
@@ -275,6 +279,28 @@ def _joint_readings(profile: ExtractiveReaderConfig, question: str,
     return readings
 
 
+def _article_readings(
+    profile: ExtractiveReaderConfig, question: str, documents: list[dict[str, Any]],
+) -> list[Reading]:
+    """Retain the short article prompt unless a later source has strong joint support."""
+    from ..generation.korean_joint_reader import rerank
+    from ..generation.korean_question_constraints import missing_subject
+
+    initial = _joint_readings(profile, question, documents[:4])
+    if len(documents) <= 4 or not initial:
+        return initial
+    first = rerank(question, initial)[0]
+    if first.support > 1 and first.span.score > 5:
+        return initial
+    later = _joint_readings(profile, question, documents[4:8])
+    winner = rerank(question, initial + later)[0]
+    if (winner.support > 4 and winner.span.score > 8
+            and any(winner is item for item in later)
+            and not missing_subject(question, winner.document["title"], winner.document["content"])):
+        return [winner]
+    return initial
+
+
 async def _read_verified_evidence(profile: ExtractiveReaderConfig, model: Any, question: str,
                                   document: dict[str, Any]) -> dict[str, Any] | None:
     from ..generation.korean_checked_evidence_reader import read
@@ -304,7 +330,8 @@ async def extract_from_sources(profile: ExtractiveReaderConfig, model: Any, ques
         from ..generation.korean_joint_reader import read
 
         _require_local_client(model)
-        readings = await asyncio.to_thread(_joint_readings, profile, question, documents)
+        collect = _article_readings if profile.expand_articles else _joint_readings
+        readings = await asyncio.to_thread(collect, profile, question, documents)
         result = await read(model, question, readings)
         if result is not None and _quantity_conflict(remaining_conditions(question, result), result["quote"]):
             return None
