@@ -24,7 +24,10 @@ INDEXED_NEXT = LOCK.with_name("rag-chat-indexed-reserve-6.json")
 INDEXED_NEXT_SHA = "5c9c1e38ea880e3e5fd2c7b7bd9bf57981c672a63db817e94558d126c6dce069"
 ARCHIVED_LOCK = LOCK.with_name("rag-chat-archived-reserve.json")
 ARCHIVED_SHA = "1224ae1d6e25f82a318f111fa2986f908d596fba78445a01ff0fc6b945e45d5c"
-INDEXED_ROUNDS = ("round-5", "round-6", "round-7")
+REPLAY_LOCK = LOCK.with_name("rag-chat-replay-reserve.json")
+REPLAY_SHA = "2802308509d23dac0d73062dcdb6eb1835e6a2d84a4a5b750dc6146b459027ab"
+REPLAY_ROUNDS = ("round-8", "round-9")
+INDEXED_ROUNDS = ("round-5", "round-6", "round-7", *REPLAY_ROUNDS)
 
 
 def _klue(rows: list[Row], spec: Row) -> Row:
@@ -108,6 +111,8 @@ def rebuild(dataset: str, source: Path) -> Row:
 
 
 def reservation_sha(name: str) -> str:
+    if name in REPLAY_ROUNDS:
+        return REPLAY_SHA
     if name == "round-7":
         return ARCHIVED_SHA
     if name in INDEXED_ROUNDS:
@@ -153,7 +158,15 @@ def indexed_reservation(name: str = "round-5") -> Row:
     archived: Row = json.loads(raw)
     if archived["parent_next_sha256"] != INDEXED_NEXT_SHA:
         raise ValueError("Unrelated archived reservation")
-    return archived
+    if name == "round-7":
+        return archived
+    raw = REPLAY_LOCK.read_bytes()
+    if td.sha(raw) != REPLAY_SHA:
+        raise ValueError("Changed replay reservation")
+    replay: Row = json.loads(raw)
+    if replay["parent_archived_sha256"] != ARCHIVED_SHA:
+        raise ValueError("Unrelated replay reservation")
+    return replay
 
 
 def _round_spec(name: str, dataset: str) -> Row:

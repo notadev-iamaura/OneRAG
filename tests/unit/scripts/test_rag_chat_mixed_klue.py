@@ -199,3 +199,85 @@ def test_archived_ranking_is_verified_before_loading_source_text(tmp_path, monke
     monkeypatch.setattr(mixed, "ARCHIVED_RANKINGS", path)
     with pytest.raises(ValueError, match="archived retrieval history"):
         mixed._archived_sources([], panels.indexed_reservation("round-7"))
+
+
+def test_replayed_sources_and_backgrounds_are_disjoint_across_both_rounds():
+    lock = panels.indexed_reservation("round-8")
+    assert lock == panels.indexed_reservation("round-9")
+    assert sha(encode(lock)) == panels.REPLAY_SHA
+    assert lock["parent_archived_sha256"] == panels.ARCHIVED_SHA
+    raw = mixed.REPLAY_RANKINGS.read_bytes()
+    assert sha(raw) == lock["proof_sha256"]
+    sources = json.loads(raw)
+    hits = {key for panel in sources.values() for ids in panel["rankings"] for key in ids}
+    used = {q for panel in sources.values() for q in panel["questions"]}
+    eligible = set(lock["eligible"])
+    assert len(eligible) == 407
+    assert eligible.isdisjoint(hits)
+    for name in ("round-5", "round-6", "round-7"):
+        existing = panels.indexed_reservation(name)["panels"][name]["klue"]
+        hits.update(existing["klue"]["documents"])
+        hits.update(doc["id"] for doc in existing["wiki"]["documents"])
+    tydi_ids = set()
+    for name, count in (("round-8", 2475), ("round-9", 2292)):
+        assert panels.reservation_sha(name) == panels.REPLAY_SHA
+        spec = lock["panels"][name]["klue"]
+        first = set(spec["klue"]["documents"])
+        extra = {doc["id"] for doc in spec["wiki"]["documents"]}
+        assert len(first) == 80 and first <= eligible
+        assert len(extra) == 432 and extra.isdisjoint(first)
+        assert {doc["query_id"] for doc in spec["wiki"]["documents"]} == set(
+            spec["klue"]["questions"]
+        )
+        assert used.isdisjoint(spec["klue"]["questions"])
+        assert hits.isdisjoint(first | extra)
+        hits.update(first | extra)
+        used.update(spec["klue"]["questions"])
+        ty = panels._round_spec(name, "tydi")
+        assert ty["documents_count"] == count
+        assert len(set(ty["questions"])) == 40
+        assert len(set(ty["documents"])) == 80
+        assert tydi_ids.isdisjoint(ty["documents"])
+        tydi_ids.update(ty["documents"])
+
+
+def test_replay_rejects_a_changed_reservation_or_ancestor(tmp_path, monkeypatch):
+    lock = panels.indexed_reservation("round-8")
+    lock["parent_archived_sha256"] = "other"
+    path = tmp_path / "replay.json"
+    path.write_bytes(encode(lock))
+    monkeypatch.setattr(panels, "REPLAY_LOCK", path)
+    with pytest.raises(ValueError, match="Changed replay"):
+        panels.indexed_reservation("round-9")
+    monkeypatch.setattr(panels, "REPLAY_SHA", sha(path.read_bytes()))
+    with pytest.raises(ValueError, match="Unrelated replay"):
+        panels.indexed_reservation("round-8")
+
+
+def test_replay_checks_historical_hits_at_the_observed_depth():
+    data = {"corpus": ["a", "b", "c", "d"], "questions": ["q"]}
+    history = {
+        "rag-passage-trial/klue/final/" + key + ".json": sha(encode(value))
+        for key, value in data.items()
+    }
+    record = {
+        "fingerprint": sha(encode(data)),
+        "historical_rank_sha256": sha(encode([["a", "b", "c"]])),
+    }
+    mixed._check_replay("trial", data, record, [["a", "b", "c", "d"]], history)
+    with pytest.raises(ValueError, match="original observations"):
+        mixed._check_replay("trial", data, record, [["b", "a", "c", "d"]], history)
+    with pytest.raises(ValueError, match="Historical inputs"):
+        mixed._check_replay("trial", {**data, "questions": ["changed"]}, record, [], history)
+
+
+def test_replay_ranking_cannot_be_edited_to_release_a_previously_seen_document(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "ranks.json"
+    proof = json.loads(mixed.REPLAY_RANKINGS.read_bytes())
+    proof["prior-chat"]["rankings"][0] = []
+    path.write_bytes(encode(proof))
+    monkeypatch.setattr(mixed, "REPLAY_RANKINGS", path)
+    with pytest.raises(ValueError, match="archived retrieval history"):
+        mixed._archived_sources([], panels.indexed_reservation("round-9"), replay=True)

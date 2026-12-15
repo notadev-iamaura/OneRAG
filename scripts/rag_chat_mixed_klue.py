@@ -19,6 +19,7 @@ MIXED_SHA = "74367563b843e3798821dd01ee5c6b466c2235528edfa98a6e395a42e6c3b630"
 PRIOR_RANKINGS = panels.LOCK.with_name("rag-chat-prior-rankings.json")
 MIXED_RANKING = panels.LOCK.with_name("rag-chat-prior-rankings-4.json")
 ARCHIVED_RANKINGS = panels.LOCK.with_name("rag-chat-archived-rankings.json")
+REPLAY_RANKINGS = panels.LOCK.with_name("rag-chat-replay-rankings.json")
 
 
 def _check_prior_rankings(audit: Row, rankings: Row, sources: dict[str, str]) -> set[str]:
@@ -61,9 +62,33 @@ def _check_prior_rankings(audit: Row, rankings: Row, sources: dict[str, str]) ->
     return unused
 
 
-def _archived_sources(rows: list[Row], lock: Row) -> set[str]:
+def _check_replay(key: str, data: Row, record: Row, ranks: list[list[str]], history: Row) -> None:
+    """Check the original observed depth before excluding the entire replayed top eight."""
+    if td.sha(td.encode(data)) != record["fingerprint"]:
+        raise ValueError("Historical inputs differ from the replay")
+    if key == "trial":
+        for part in ("questions", "corpus"):
+            path = f"rag-passage-trial/klue/final/{part}.json"
+            if td.sha(td.encode(data[part])) != history[path]:
+                raise ValueError("Changed trial inputs")
+        observed = [hit[:3] for hit in ranks]
+    elif key == "prior-chat":
+        registered = json.loads(panels.LOCK.read_bytes())["panels"]["klue"]
+        if record["fingerprint"] != registered["fingerprint"]:
+            raise ValueError("Changed chat inputs")
+        published = json.loads(panels.LOCK.with_name("rag-chat-results.json").read_bytes())
+        if record["historical_rank_sha256"] != published["held_out"]["klue"]["ranking_sha256"]:
+            raise ValueError("Changed historical chat ranking")
+        observed = [[] if i in record["no_search"] else hit for i, hit in enumerate(ranks)]
+    else:
+        raise ValueError("Unknown replay source")
+    if td.sha(td.encode(observed)) != record["historical_rank_sha256"]:
+        raise ValueError("Retrieval replay differs from the original observations")
+
+
+def _archived_sources(rows: list[Row], lock: Row, *, replay: bool = False) -> set[str]:
     """Reconstruct the older corpora and remove all labelled and ranked articles."""
-    raw = ARCHIVED_RANKINGS.read_bytes()
+    raw = (REPLAY_RANKINGS if replay else ARCHIVED_RANKINGS).read_bytes()
     if td.sha(raw) != lock["proof_sha256"]:
         raise ValueError("Changed archived retrieval history")
     history = json.loads(panels.MODEL_LOCK.read_bytes())["history"]
@@ -71,16 +96,19 @@ def _archived_sources(rows: list[Row], lock: Row) -> set[str]:
     for key, source in json.loads(raw).items():
         record = lock["prior_index"][key]
         data = panels._klue(rows, source)
-        for part, hash_key in (("corpus", "article_sha256"), ("questions", "question_sha256")):
-            pinned = history[record["history"] + "/final." + part + ".json"]
-            if record[hash_key] != pinned or td.sha(td.encode(data[part])) != pinned:
-                raise ValueError("Historical panel differs from the registered inputs")
         docs = set(source["documents"])
         ranks = source["rankings"]
+        if replay:
+            _check_replay(key, data, record, ranks, history)
+        else:
+            for part, hash_key in (("corpus", "article_sha256"), ("questions", "question_sha256")):
+                pinned = history[record["history"] + "/final." + part + ".json"]
+                if record[hash_key] != pinned or td.sha(td.encode(data[part])) != pinned:
+                    raise ValueError("Historical panel differs from the registered inputs")
         if (
             len(docs) != 512
             or len(ranks) != len(data["questions"])
-            or td.sha(td.encode(ranks)) != record["ordered_sha256"]
+            or td.sha(td.encode(ranks)) != record["ranking_sha256" if replay else "ordered_sha256"]
             or any(not 0 < len(hit) == len(set(hit)) <= 8 or not set(hit) <= docs for hit in ranks)
         ):
             raise ValueError("Invalid archived retrieval history")
@@ -92,6 +120,12 @@ def _archived_sources(rows: list[Row], lock: Row) -> set[str]:
         ):
             raise ValueError("Changed archived article pool")
         available.update(unused)
+    if replay:
+        # The previous training and calibration inventory can only remove sources.
+        eligible = set(lock["eligible"])
+        if len(available) != 517 or len(eligible) != 407 or not eligible <= available:
+            raise ValueError("Unexpected source in filtered replay pool")
+        return eligible
     return available
 
 
@@ -106,9 +140,12 @@ def _indexed_spec(rows: list[Row], earlier: Row, name: str) -> Row:
         prior = panels.indexed_reservation(previous)["panels"][previous]["klue"]
         omit.update(prior["klue"]["documents"])
         omit.update(v["id"] for v in prior["wiki"]["documents"])
-    if name == "round-7":
+    if name == "round-7" or name in panels.REPLAY_ROUNDS:
         omit.update(earlier["klue"]["documents"])
-        unused = _archived_sources(rows, lock) - omit
+        if name in panels.REPLAY_ROUNDS:
+            for number in (1, 2, 3):
+                omit.update(panels._round_spec(f"round-{number}", "klue")["documents"])
+        unused = _archived_sources(rows, lock, replay=name in panels.REPLAY_ROUNDS) - omit
     else:
         rankings = json.loads(PRIOR_RANKINGS.read_bytes())
         if name == "round-6":
@@ -117,7 +154,8 @@ def _indexed_spec(rows: list[Row], earlier: Row, name: str) -> Row:
     spec: Row = lock["panels"][name]["klue"]
     chosen = {sources[q] for q in spec["klue"]["questions"]}
     if (
-        len(unused) != {"round-5": 436, "round-6": 501, "round-7": 286}[name]
+        len(unused)
+        != {"round-5": 436, "round-6": 501, "round-7": 286, "round-8": 407, "round-9": 327}[name]
         or len(chosen) != 80
         or not chosen.issubset(unused)
         or chosen != set(spec["klue"]["documents"])
