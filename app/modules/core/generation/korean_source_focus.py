@@ -183,12 +183,95 @@ _DATE_TIME = re.compile(
 _COUNT_NOUN = re.compile(r"(\d+(?:,\d{3})*(?:만|억)?\s*(?:개|명|곳|건|종|대))\s+([가-힣]{2,12})")
 
 
+def _business_address(question: str, item: Reading, selected: Row) -> Row | None:
+    """Require a confirmed street address in the same headquarters statement."""
+    answer = selected["answer"]
+    start = selected["start"]
+    if (
+        item.support > 2
+        and item.span.score > 8
+        and item.span.answer == answer
+        and item.span.start == start
+        and answer.endswith(("구", "시", "군"))
+        and re.search(r"본(?:사|점)(?:는|은|가|이)?\s*(?:어디|주소)", question)
+        and not re.search(
+            r"이전|계획|예정|옛|과거|자택|주거|거주|살고|사택|어느\s*(?:도시|구|시)|시군구",
+            question,
+        )
+        and not re.search(
+            r"자택|주거|거주|사택|개인 주소|아니|아닌|옮길|계획|예정|이전", selected["quote"]
+        )
+        and re.search(
+            r"본(?:사|점)(?:는|은|가|이|[:：])\s*$",
+            selected["quote"][: start - selected["quote_start"]],
+        )
+    ):
+        roads = []
+        for alt in item.alternatives:
+            if (
+                alt.start == start
+                and alt.end <= selected["quote_end"]
+                and alt.score >= item.span.score - 2
+                and re.fullmatch(
+                    re.escape(answer) + r"\s+[가-힣0-9·]{2,20}(?:로|길)\s+\d{1,5}(?:-\d{1,4})?",
+                    alt.answer,
+                )
+                and re.match(
+                    r"(?:\s*\(|에|이(?:다|며|고)|[.。](?:\s|$)|$)",
+                    item.document["content"][alt.end :],
+                )
+            ):
+                roads.append(alt)
+        if len(roads) == 1:
+            return {**selected, "answer": roads[0].answer, "end": roads[0].end}
+    return None
+
+
 def statement_scope(question: str, item: Reading, selected: Row) -> Row:
     """Keep modal and time qualifiers unless the request has already fixed their meaning."""
     answer = selected["answer"]
     start = selected["start"]
     if item.support <= 0:
         return selected
+    # A region and its local office must refer to the same source mention.
+    if (
+        re.search(r"(?:어느\s*도시|도시(?:는|가|의 이름은)\s*(?:어디|무엇|[?？]))", question)
+        and item.span.score > 8
+        and item.span.start == start
+        and re.fullmatch(r"[가-힣]{2,8}", item.span.answer)
+        and re.fullmatch(re.escape(item.span.answer) + r"(?:센터|지사|지점|본부|공장)", answer)
+        and any(
+            s.start == start and s.end == selected["end"] and s.score > 4 for s in item.alternatives
+        )
+        and re.search(r"설립|세운|처음|위치|만들|개소|개장", question)
+        and re.search(r"시[·ㆍ]도|지역별|도시별", selected["quote"])
+        and any(
+            name != item.span.answer
+            for name in re.findall(
+                r"(?<![가-힣])([가-힣]{2,4})" + re.escape(answer[len(item.span.answer) :]),
+                selected["quote"],
+            )
+        )
+        and re.search(r"(?<![가-힣])" + re.escape(answer), selected["quote"])
+    ):
+        return {**selected, "answer": item.span.answer, "end": item.span.end}
+    # When the question fixes one particular year, preserve the currency
+    # and scale without repeating an annual prefix. Never remove estimates.
+    if (
+        len(re.findall(r"올해|금년|지난해|작년|내년", question)) == 1
+        and re.search(r"얼마|금액|규모", question)
+        and not re.search(
+            r"전망과|비교|차이|누적|대비|매년|평균|각각|월별|증가|감소|분기|반기|한도|몇 년|개월",
+            question,
+        )
+        and re.fullmatch(r"연간\s+\d[\d,.]*(?:만|억|조)?\s*(?:원|엔|달러|유로|위안)", answer)
+        and item.span.score > 4
+        and item.span.end == selected["end"]
+        and re.fullmatch(r"연간\s+", item.document["content"][start : item.span.start])
+    ):
+        return {**selected, "answer": item.span.answer, "start": item.span.start}
+    if address := _business_address(question, item, selected):
+        return address
     rate = re.fullmatch(r"(연|월)\s+(\d+(?:\.\d+)?%)", answer)
     if (
         rate

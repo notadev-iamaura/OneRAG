@@ -34,7 +34,9 @@ from .korean_mention_coverage import adjacent_attribution
 from .korean_mention_coverage import select as select_mention
 from .korean_question_constraints import (
     attribution_conflict,
+    category_only,
     incompatible,
+    mismatched_name,
     missing_subject,
     numbered_office,
     parent_of_different_person,
@@ -165,8 +167,15 @@ def rerank(question: str, readings: list[Reading]) -> list[Reading]:
                 penalty -= 2
         return item.support + margin / 3 - 1.2 * log2(1 + index) - penalty
 
-    ranked = sorted(enumerate(readings), key=relevance, reverse=True)
+    eligible = [
+        (idx, item)
+        for idx, item in enumerate(readings)
+        if not category_only(question, item.document["content"])
+    ]
     limit = 1 if len(readings) <= 4 else 3
+    # Excluded metadata must not supply a second vote for a date or name.
+    readings = [item for _, item in eligible]
+    ranked = sorted(eligible, key=relevance, reverse=True)
     return [row for _, row in ranked[:limit]]
 
 
@@ -790,6 +799,10 @@ def _finalize(
         raise ValueError("The selected answer splits an identifier or number")
     quote = selected["quote"]
     left = selected["quote_start"]
+    if category_only(question, quote) or mismatched_name(
+        question, selected["answer"], quote, selected["start"] - left
+    ):
+        return None
     if uncertain_date(question, quote, selected["start"] - left, selected["end"] - left):
         return None
     if attribution_conflict(
@@ -861,6 +874,8 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
     readings = rerank(question, readings)
     if not question.strip():
         raise ValueError("Empty question")
+    if not readings:
+        return None
     if prior := predecessor(question, readings[0]):
         return _finalize(question, readings[0], prior)
     tenures = [

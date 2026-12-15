@@ -289,11 +289,14 @@ def _article_readings(
     initial = _joint_readings(profile, question, documents[:4])
     if len(documents) <= 4 or not initial:
         return initial
-    first = rerank(question, initial)[0]
-    if first.support > 1 and first.span.score > 5:
+    shortlist = rerank(question, initial)
+    if shortlist and shortlist[0].support > 1 and shortlist[0].span.score > 5:
         return initial
     later = _joint_readings(profile, question, documents[4:8])
-    winner = rerank(question, initial + later)[0]
+    combined = rerank(question, initial + later)
+    if not combined:
+        return initial
+    winner = combined[0]
     if (winner.support > 4 and winner.span.score > 8
             and any(winner is item for item in later)
             and not missing_subject(question, winner.document["title"], winner.document["content"])):

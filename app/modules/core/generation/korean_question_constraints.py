@@ -36,6 +36,45 @@ def numbered_office(question: str, quote: str) -> bool | None:
     return None
 
 
+_TAG = re.compile(r"(?:\[\[)?(?:분류|category)\s*[:：]\s*.+", re.IGNORECASE)
+
+
+def category_only(question: str, body: str) -> bool:
+    """Index labels can identify a topic, but cannot by themselves explain an event."""
+    if re.search(
+        r"분류(?:명|표|항목|는|가|를|에|로|[?？]|$)|카테고리|색인|태그|category",
+        question,
+        re.IGNORECASE,
+    ):
+        return False
+    lines = [line.strip() for line in body.splitlines() if line.strip()]
+    return bool(lines) and all(_TAG.fullmatch(line) for line in lines)
+
+
+def mismatched_name(question: str, answer: str, quote: str, start: int) -> bool:
+    """Limit a naming conflict to the selected mention, not another name in the sentence."""
+    if re.search(r"차이|비교|둘 다|각각|동일|같은|모두", question):
+        return False
+    for wanted, related in (
+        ("학명", r"속명|통칭|별명|일반명"),
+        ("본명", r"예명|필명|별명|가명"),
+        ("법인명", r"브랜드명|상품명|서비스명"),
+    ):
+        if wanted not in question or re.search(related, question):
+            continue
+        if wanted == "학명" and re.search(r"속(?:의)?\s*학명|속명", question):
+            continue
+        suffix = quote[start + len(answer) :]
+        prefix = quote[:start]
+        if re.search(rf"""{wanted}(?:은|는|이|가|[:：])\s*['"‘“《]?$""", prefix):
+            continue
+        if re.match(rf"""['"’”》]?(?:이?라는|이?란|이?라고 하는)\s*(?:{related})""", suffix):
+            return True
+        if re.search(rf"""(?<![가-힣])(?:{related})(?:은|는|이|가|[:：])\s*['"‘“《]?$""", prefix):
+            return True
+    return False
+
+
 _NAMED_ROLE = re.compile(
     r"^\s*([가-힣]{3,4})\s+(?:교수|박사|판사|변호사|기자|의원|원장|회장|대표|감독|장관|위원장|연구위원)(?:은|는|이|가|의)\s"
 )

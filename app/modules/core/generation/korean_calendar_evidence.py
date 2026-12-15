@@ -273,6 +273,22 @@ def remaining_conditions(question: str, row: Row) -> str:
         if match and match[1:3] == (a, b):
             return question[: period.start()] + question[period.end() :]
     years = list(_YEARS.finditer(question))
+    if (
+        len(years) == 1
+        and question[years[0].end() :].startswith("도 ")
+        and re.search(r"입시|입학|모집|신입생", question)
+        and not re.search(r"전년|이듬해|다음|이전|이후|비교|시행일|발표일|공고일", question + quote)
+    ):
+        # A school intake is identified by its academic year. Keep other time
+        # constraints, including calendar dates of admissions announcements.
+        intake = re.findall(r"(?<!\d)(\d{4})\s*학년도", quote)
+        if (
+            intake == [years[0][1]]
+            and not _YEARS.search(quote)
+            and re.search(r"입시|입학|모집|신입생", quote)
+            and not re.search(r"[.!?。！？\n]\s*", quote.strip().rstrip(".!?。！？"))
+        ):
+            return question[: years[0].start()] + question[years[0].end() + 1 :]
     if len(years) == 1 and (anchor := _ELAPSED.search(quote[:a])):
         if _elapsed_year(anchor, quote[:a]) == int(years[0][1]):
             return _YEARS.sub("", question, count=1)
