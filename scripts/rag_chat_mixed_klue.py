@@ -20,6 +20,7 @@ PRIOR_RANKINGS = panels.LOCK.with_name("rag-chat-prior-rankings.json")
 MIXED_RANKING = panels.LOCK.with_name("rag-chat-prior-rankings-4.json")
 ARCHIVED_RANKINGS = panels.LOCK.with_name("rag-chat-archived-rankings.json")
 REPLAY_RANKINGS = panels.LOCK.with_name("rag-chat-replay-rankings.json")
+UNUSED_RANKINGS = panels.LOCK.with_name("rag-chat-unused-rankings.json")
 
 
 def _check_prior_rankings(audit: Row, rankings: Row, sources: dict[str, str]) -> set[str]:
@@ -86,9 +87,47 @@ def _check_replay(key: str, data: Row, record: Row, ranks: list[list[str]], hist
         raise ValueError("Retrieval replay differs from the original observations")
 
 
+def _check_unused(key: str, data: Row, record: Row, history: Row) -> None:
+    """Rebuild each unexecuted holdout, including the original no-answer questions."""
+    meta = record["original"]
+    if key not in {"final", "replication"} or meta["split"] != "holdout":
+        raise ValueError("Expected a held-out archive")
+    cases = [
+        {
+            **q,
+            "answerable": label["answerable"],
+            "answers": label["answers"],
+            "source_ids": [label["source_id"]] if label["answerable"] else [],
+        }
+        for q, label in zip(data["questions"], data["labels"], strict=True)
+    ]
+    # The original receipt hashes ordered JSON, with spaces and a final newline.
+    reconstructed = {
+        "schema_version": meta["schema_version"],
+        "trials": meta["trials"],
+        "index": meta["index"],
+        "model": meta["model"],
+        "model_sha256": meta["model_sha256"],
+        "cases": cases,
+        "documents": data["corpus"],
+        "corpus_sha256": meta["corpus_sha256"],
+        "dataset": meta["dataset"],
+        "split": meta["split"],
+    }
+    raw = (json.dumps(reconstructed, ensure_ascii=False) + "\n").encode()
+    if (
+        td.sha(raw) != history[f"rag-growth-01/panels/{key}.json"]
+        or td.sha(td.encode(data)) != record["fingerprint"]
+        or len(cases) != 36
+    ):
+        raise ValueError("Unused holdout differs from its original registration")
+
+
 def _archived_sources(rows: list[Row], lock: Row, *, replay: bool = False) -> set[str]:
     """Reconstruct the older corpora and remove all labelled and ranked articles."""
-    raw = (REPLAY_RANKINGS if replay else ARCHIVED_RANKINGS).read_bytes()
+    holdout = "parent_replay_sha256" in lock
+    path = REPLAY_RANKINGS if replay else ARCHIVED_RANKINGS
+    raw = (UNUSED_RANKINGS if holdout else path).read_bytes()
     if td.sha(raw) != lock["proof_sha256"]:
         raise ValueError("Changed archived retrieval history")
     history = json.loads(panels.MODEL_LOCK.read_bytes())["history"]
@@ -98,7 +137,9 @@ def _archived_sources(rows: list[Row], lock: Row, *, replay: bool = False) -> se
         data = panels._klue(rows, source)
         docs = set(source["documents"])
         ranks = source["rankings"]
-        if replay:
+        if holdout:
+            _check_unused(key, data, record, history)
+        elif replay:
             _check_replay(key, data, record, ranks, history)
         else:
             for part, hash_key in (("corpus", "article_sha256"), ("questions", "question_sha256")):
@@ -108,7 +149,8 @@ def _archived_sources(rows: list[Row], lock: Row, *, replay: bool = False) -> se
         if (
             len(docs) != 512
             or len(ranks) != len(data["questions"])
-            or td.sha(td.encode(ranks)) != record["ranking_sha256" if replay else "ordered_sha256"]
+            or td.sha(td.encode(ranks))
+            != record["ranking_sha256" if replay or holdout else "ordered_sha256"]
             or any(not 0 < len(hit) == len(set(hit)) <= 8 or not set(hit) <= docs for hit in ranks)
         ):
             raise ValueError("Invalid archived retrieval history")
@@ -120,10 +162,11 @@ def _archived_sources(rows: list[Row], lock: Row, *, replay: bool = False) -> se
         ):
             raise ValueError("Changed archived article pool")
         available.update(unused)
-    if replay:
+    if replay or holdout:
         # The previous training and calibration inventory can only remove sources.
         eligible = set(lock["eligible"])
-        if len(available) != 517 or len(eligible) != 407 or not eligible <= available:
+        total, filtered = (601, 301) if holdout else (517, 407)
+        if len(available) != total or len(eligible) != filtered or not eligible <= available:
             raise ValueError("Unexpected source in filtered replay pool")
         return eligible
     return available
@@ -140,9 +183,9 @@ def _indexed_spec(rows: list[Row], earlier: Row, name: str) -> Row:
         prior = panels.indexed_reservation(previous)["panels"][previous]["klue"]
         omit.update(prior["klue"]["documents"])
         omit.update(v["id"] for v in prior["wiki"]["documents"])
-    if name == "round-7" or name in panels.REPLAY_ROUNDS:
+    if name == "round-7" or name in panels.REPLAY_ROUNDS or name in panels.UNUSED_ROUNDS:
         omit.update(earlier["klue"]["documents"])
-        if name in panels.REPLAY_ROUNDS:
+        if name in panels.REPLAY_ROUNDS or name in panels.UNUSED_ROUNDS:
             for number in (1, 2, 3):
                 omit.update(panels._round_spec(f"round-{number}", "klue")["documents"])
         unused = _archived_sources(rows, lock, replay=name in panels.REPLAY_ROUNDS) - omit
@@ -155,7 +198,15 @@ def _indexed_spec(rows: list[Row], earlier: Row, name: str) -> Row:
     chosen = {sources[q] for q in spec["klue"]["questions"]}
     if (
         len(unused)
-        != {"round-5": 436, "round-6": 501, "round-7": 286, "round-8": 407, "round-9": 327}[name]
+        != {
+            "round-5": 436,
+            "round-6": 501,
+            "round-7": 286,
+            "round-8": 407,
+            "round-9": 327,
+            "round-10": 301,
+            "round-11": 221,
+        }[name]
         or len(chosen) != 80
         or not chosen.issubset(unused)
         or chosen != set(spec["klue"]["documents"])

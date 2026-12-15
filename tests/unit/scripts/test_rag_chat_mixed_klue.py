@@ -281,3 +281,85 @@ def test_replay_ranking_cannot_be_edited_to_release_a_previously_seen_document(
     monkeypatch.setattr(mixed, "REPLAY_RANKINGS", path)
     with pytest.raises(ValueError, match="archived retrieval history"):
         mixed._archived_sources([], panels.indexed_reservation("round-9"), replay=True)
+
+
+def test_unused_archives_skip_earlier_questions_and_every_reconstructed_hit():
+    lock = panels.indexed_reservation("round-10")
+    assert lock == panels.indexed_reservation("round-11")
+    assert sha(encode(lock)) == panels.UNUSED_SHA
+    assert lock["parent_replay_sha256"] == panels.REPLAY_SHA
+    raw = mixed.UNUSED_RANKINGS.read_bytes()
+    assert sha(raw) == lock["proof_sha256"]
+    archives = json.loads(raw)
+    assert set(archives) == {"final", "replication"}
+    blocked = set()
+    questions = set()
+    for key, archive in archives.items():
+        assert len(archive["questions"]) == len(archive["rankings"]) == 36
+        assert len(set(archive["documents"])) == 512
+        record = lock["prior_index"][key]
+        assert record["original"]["split"] == "holdout"
+        assert sha(encode(archive["rankings"])) == record["ranking_sha256"]
+        for hit in archive["rankings"]:
+            assert 0 < len(set(hit)) == len(hit) <= 8
+            assert set(hit) <= set(archive["documents"])
+            blocked.update(hit)
+        questions.update(archive["questions"])
+    eligible = set(lock["eligible"])
+    assert len(eligible) == 301 and eligible.isdisjoint(blocked)
+    seen_ty = set()
+    for i in range(1, 12):
+        name = f"round-{i}"
+        ty = panels._round_spec(name, "tydi")
+        assert seen_ty.isdisjoint(ty["documents"])
+        seen_ty.update(ty["documents"])
+        if i < 4:
+            core = panels._round_spec(name, "klue")
+            extra = set()
+        else:
+            spec = (
+                mixed.reservation()
+                if i == 4
+                else panels.indexed_reservation(name)["panels"][name]["klue"]
+            )
+            core = spec["klue"]
+            extra = {x["id"] for x in spec["wiki"]["documents"]}
+        if i >= 10:
+            assert panels.reservation_sha(name) == panels.UNUSED_SHA
+            chosen = set(core["documents"])
+            assert len(chosen) == 80 and chosen <= eligible
+            assert len(extra) == 432 and extra.isdisjoint(chosen)
+            assert blocked.isdisjoint(chosen | extra)
+            assert questions.isdisjoint(core["questions"])
+            assert {r["query_id"] for r in spec["wiki"]["documents"]} == set(core["questions"])
+            assert ty["documents_count"] == {10: 3353, 11: 2517}[i]
+            assert len(set(ty["questions"])) == 40 and len(set(ty["documents"])) == 80
+        blocked.update(core["documents"])
+        blocked.update(extra)
+        questions.update(core["questions"])
+
+
+def test_unused_reservation_rejects_altered_ancestor_and_search_order(tmp_path, monkeypatch):
+    lock = panels.indexed_reservation("round-10")
+    target = tmp_path / "changed.json"
+    target.write_bytes(encode({**lock, "parent_replay_sha256": "0" * 64}))
+    monkeypatch.setattr(panels, "UNUSED_LOCK", target)
+    with pytest.raises(ValueError, match="Changed unused"):
+        panels.indexed_reservation("round-10")
+    monkeypatch.setattr(panels, "UNUSED_SHA", sha(target.read_bytes()))
+    with pytest.raises(ValueError, match="Unrelated unused"):
+        panels.indexed_reservation("round-11")
+    rankings = json.loads(mixed.UNUSED_RANKINGS.read_bytes())
+    rankings["final"]["rankings"][0].pop()
+    target.write_bytes(encode(rankings))
+    monkeypatch.setattr(mixed, "UNUSED_RANKINGS", target)
+    with pytest.raises(ValueError, match="Changed archived"):
+        mixed._archived_sources([], lock)
+
+
+def test_unexecuted_inputs_cannot_be_replaced_by_a_development_dataset():
+    lock = panels.indexed_reservation("round-10")
+    record = deepcopy(lock["prior_index"]["final"])
+    record["original"]["split"] = "development"
+    with pytest.raises(ValueError, match="held-out archive"):
+        mixed._check_unused("final", {}, record, {})
