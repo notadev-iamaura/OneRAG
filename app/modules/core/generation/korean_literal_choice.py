@@ -61,13 +61,73 @@ def predecessor(question: str, first: Reading) -> Row | None:
     return {**vars(span), "answer": name, "end": span.start + len(name)}
 
 
+def corroborated_entity(item: Reading, others: list[Reading]) -> Row:
+    """Separate an inflected Korean copula only when another passage attests the bare name."""
+    span = item.span
+    text = item.document["content"]
+    name = span.answer.removesuffix("이")
+    if (
+        name == span.answer
+        or len(name) < 2
+        or not item.document["title"]
+        or not re.match(r"며(?:[,.\s]|$)|고(?:[,.\s]|$)|다(?:[.!\s]|$)", text[span.end :])
+    ):
+        return dict(vars(span))
+    for other in others:
+        if (
+            other.document["id"] != item.document["id"]
+            and other.document["title"] == item.document["title"]
+            and other.span.score > 8
+            and other.span.answer == name
+            and re.match(r"[가은는을를](?:\s|$)", other.document["content"][other.span.end :])
+        ):
+            return {**vars(span), "end": span.end - 1, "answer": name}
+    return dict(vars(span))
+
+
+_WEEKDAY = re.compile(r"([월화수목금토일])요일")
+_CALENDAR_MARK = re.compile(r"(?<!\d)(?:0?[1-9]|[12]\d|3[01])일\s*[(（]([월화수목금토일])[)）]")
+
+
+def _calendar_endpoint(question: str, first: Reading) -> bool:
+    """A repeated weekday is safe to select only for an explicitly named range boundary."""
+    if "요일" not in question or first.support < 2 or first.span.score < 8:
+        return False
+    begins = bool(re.search(r"시작|개막|첫날|열리기", question))
+    ends = bool(re.search(r"종료|끝나|마지막|폐막|마감", question))
+    if begins == ends:
+        return False
+    span = first.span
+    if not has_query_anchors(question, span.quote):
+        return False
+    marks = list(_CALENDAR_MARK.finditer(span.quote))
+    if len(marks) != 2:
+        return False
+    left, right = marks
+    if not re.fullmatch(
+        r"\s*부터\s*(?:\d{1,2}월\s*)?", span.quote[left.end() : right.start()]
+    ) or not re.match(r"\s*까지", span.quote[right.end() :]):
+        return False
+    match = left if begins else right
+    return span.start == span.quote_start + match.start(1) and span.answer == match[1]
+
+
 def confident(question: str, first: Reading) -> bool:
     """A high margin against no-answer is insufficient if another answer is nearly tied."""
     span = first.span
+    if "요일" in question:
+        return _calendar_endpoint(question, first)
     if not first.alternatives or first.support < 2 or span.score < 8:
         return False
     if span.score - max(s.score for s in first.alternatives) < 3:
         return False
+    if re.search(r"기한|마감|시한|며칠", question):
+        return False
+    # A confident answer for a neighbouring title or organization is not evidence
+    # for the quoted subject. Have the model check the wider passage instead.
+    for title in re.findall(r"(?:^|[‘'“\"《])([^‘’'“”\"《》]{2,60})[’'”\"》]", question):
+        if title.strip() not in span.quote:
+            return False
     if len(question.split()) <= 4 and "무엇" in question:
         return False
     if _NEEDS_REVIEW.search(question) or span.answer in question:
@@ -92,6 +152,49 @@ def confident(question: str, first: Reading) -> bool:
     )
 
 
+def _weekday_reference(question: str, refs: dict[str, Sentence], answer: str) -> str | None:
+    """Only resolve a spelled-out weekday to a uniquely corroborated calendar abbreviation."""
+    day = _WEEKDAY.fullmatch(answer)
+    if not day or "요일" not in question:
+        return None
+    matches = [
+        (key, row, row.start + marker.start(1))
+        for key, row in refs.items()
+        for marker in _CALENDAR_MARK.finditer(row.text)
+        if marker[1] == day[1]
+    ]
+    if len(matches) != 1:
+        return None
+    key, row, offset = matches[0]
+    span = row.reading.span
+    suffix = row.text[offset - row.start + 2 :].lstrip()
+    if (suffix.startswith("부터") and re.search(r"종료|끝나|마지막|폐막|마감", question)) or (
+        suffix.startswith("까지") and re.search(r"시작|개막|첫날|열리기", question)
+    ):
+        return None
+    if (
+        row.reading.support > 0
+        and span.score > 8
+        and span.answer == day[1]
+        and span.start == offset
+    ):
+        return f"[{key}] {span.answer}"
+    return None
+
+
+def whole_offsets(sentence: Sentence, answer: str) -> list[int]:
+    """Check the real source edges, even if the visible excerpt begins mid-identifier."""
+    return [
+        m.start()
+        for m in re.finditer(re.escape(answer), sentence.text)
+        if not _inside_identifier(
+            sentence.reading.document["content"],
+            sentence.start + m.start(),
+            sentence.start + m.end(),
+        )
+    ]
+
+
 def locate(question: str, refs: dict[str, Sentence], raw: str) -> str:
     """Resolve a literal to a server-owned reference. No fuzzy substitution or invented text."""
     text = _PREFIX.sub("", raw.strip())
@@ -106,8 +209,12 @@ def locate(question: str, refs: dict[str, Sentence], raw: str) -> str:
         values.append(text[1:-1].strip())
     terms = evidence_terms(question)
     for answer in values:
-        candidates = [k for k, s in refs.items() if answer and answer in s.text]
+        candidates = [
+            k for k, s in refs.items() if answer and answer in s.text and whole_offsets(s, answer)
+        ]
         if not candidates:
+            if marker := _weekday_reference(question, refs, answer):
+                return marker
             continue
 
         def relevance(key: str, answer: str = answer) -> tuple[bool, int]:
@@ -151,7 +258,9 @@ _LOCATION = re.compile(r"어디|어딨|위치|소재지|어느\s*(?:나라|지�
 
 
 _TIME_PREFIX = re.compile(r"(?:현행|현재|지난|오는)\s+")
-_ROLE_PREFIX = re.compile(r"(?:\w+\s+){0,2}\w+(?:위원|장|대표|이사|교수|감독)\s+")
+_ROLE_PREFIX = re.compile(
+    r"(?:\w+\s+){0,2}(?:\w+장|\w*(?:위원|대표|이사|교수|감독|명인|선수|작가|기자|배우|감독관))\s+"
+)
 _PERSON = re.compile(r"누구|인물|사람|이름|성명|(?:한|던|할)\s*자는")
 _BOUNDED = re.compile(
     r"(\d+(?:[.,]\d+)*\s*(?:%포인트|퍼센트|%|개월|년|명|만\s*원|원|건|종|개)\s*"
@@ -208,12 +317,23 @@ def quantitative_focus(question: str, item: Reading, chosen: Row) -> Row | None:
 def _corroborated_subphrase(question: str, item: Reading, generated: Row) -> Row | None:
     """Only accept a shorter reading at the same occurrence with clear syntactic edges."""
     span = item.span
-    if span.score <= 4 or not generated["start"] <= span.start < span.end <= generated["end"]:
+    if span.score <= 0 or not generated["start"] <= span.start < span.end <= generated["end"]:
         return None
     body = item.document["content"]
     left = body[generated["start"] : span.start]
     right = body[span.end : generated["end"]]
     if not left and not right:
+        return None
+    if (
+        not left
+        and re.search(r"가격대|가격\s*(?:수준|구간)", question)
+        and re.fullmatch(r"(?:초?[고저]가|중[고저]?가)", span.answer)
+        and right.startswith(" ")
+        and right.strip()
+        and right.strip() in question
+    ):
+        return {**generated, "answer": span.answer, "end": span.end}
+    if span.score <= 4:
         return None
     if _PERSON.search(question) and not re.search(r"소속|직책|직함|직위|직급|몇\s*년", question):
         # A name may be followed by a connective and the next person's name.
@@ -223,8 +343,14 @@ def _corroborated_subphrase(question: str, item: Reading, generated: Row) -> Row
                 and re.fullmatch(r"(?:으로|로)\s+[가-힣A-Za-z ]+", right)
                 and re.match(r"보다", body[generated["end"] :])
             )
-            or (not right and _ROLE_PREFIX.fullmatch(left))
+            or (
+                not right
+                and re.fullmatch(r"[가-힣]{2,10}(?:\s+[가-힣]{1,8})?", span.answer)
+                and _ROLE_PREFIX.fullmatch(left)
+            )
         )
+    elif not left and right == "째" and re.fullmatch(r"\d+(?:일|주|년|개월)", span.answer):
+        keep = bool(re.search(r"며칠|몇\s*(?:일|주|년|개월)", question))
     elif _DATE.search(question):
         keep = bool(
             not right
@@ -341,14 +467,34 @@ def linked_year(question: str, item: Reading, generated: Row) -> Row | None:
 
 def supported_focus(question: str, item: Reading) -> bool:
     """For a marginal passage, require multiple independent anchors around a strong literal."""
-    if _PRIOR.search(question) or _UNFINISHED.search(item.span.answer):
+    if _inside_identifier(item.document["content"], item.span.start, item.span.end):
+        return False
+    if "요일" in question or _PRIOR.search(question) or _UNFINISHED.search(item.span.answer):
         return False
     if item.support > 2:
         return True
     if item.support <= 1 or item.span.score <= 8:
         return False
-    terms = evidence_terms(item.span.quote)
-    common = {"에는", "에서", "위해", "으로", "하는", "인가", "어느", "누구"}
+    return has_query_anchors(question, item.span.quote)
+
+
+def has_query_anchors(question: str, quote: str) -> bool:
+    """Require two different words in the question to add distinct evidence."""
+    terms = evidence_terms(quote)
+    common = {
+        "에는",
+        "에서",
+        "위해",
+        "으로",
+        "하는",
+        "인가",
+        "어느",
+        "누구",
+        "어디",
+        "무엇",
+        "언제",
+        "얼마",
+    }
     matches: set[str] = set()
     for word in dict.fromkeys(re.findall(r"\w{2,}", question.casefold())):
         overlap = (evidence_terms(word) & terms) - common

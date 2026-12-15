@@ -7,19 +7,22 @@ from dataclasses import dataclass
 from math import isfinite, log2
 from typing import Any
 
-from ....lib.evidence_sentences import evidence_terms
+from ....lib.evidence_sentences import evidence_terms, sentence_window
 from .grounded_span import answer_offset
 from .korean_corroborated_evidence import _verified, select_supported_extent
 from .korean_evidence_safety import _inside_identifier, safe_extent, safe_mention
 from .korean_literal_choice import (
     INSTRUCTIONS,
     confident,
+    corroborated_entity,
+    has_query_anchors,
     linked_year,
     locate,
     predecessor,
     quantitative_focus,
     shorter_match,
     supported_focus,
+    whole_offsets,
 )
 from .korean_mention_coverage import select as select_mention
 from .korean_question_constraints import incompatible, missing_subject
@@ -84,6 +87,15 @@ def rerank(question: str, readings: list[Reading]) -> list[Reading]:
             anchors = (target - evidence_terms(answer) - _FILLER) & evidence_terms(item.span.quote)
             if any(len(t) >= 2 for t in anchors):
                 penalty -= 3
+            # For an entity entry, its title alone cannot distinguish two
+            # passages that repeat the name. Require distinct question words.
+            if (
+                answer == doc["title"]
+                and item.span.score > 8
+                and item.support > 0
+                and has_query_anchors(question, item.span.quote.replace(answer, " "))
+            ):
+                penalty -= 2
         return item.support + margin / 3 - 1.2 * log2(1 + index) - penalty
 
     ranked = sorted(enumerate(readings), key=relevance, reverse=True)
@@ -91,31 +103,88 @@ def rerank(question: str, readings: list[Reading]) -> list[Reading]:
     return [row for _, row in ranked[:limit]]
 
 
+_PASSAGE_BYTES = 3300
+
+
+def _excerpt(sentence: Sentence, budget: int) -> Sentence:
+    """Keep an oversized sentence centered on the proposed answer, at UTF-8 boundaries."""
+    text, span = sentence.text, sentence.reading.span
+    pos = span.start - sentence.start
+    if not 0 <= pos < len(text):
+        raise ValueError("Missing reader proposal in sentence")
+    answer = text[pos : span.end - sentence.start]
+    rest = budget - len(answer.encode())
+    if rest < 0:
+        raise ValueError("Proposed answer exceeds the passage budget")
+    prefix, suffix = text[:pos].encode(), text[pos + len(answer) :].encode()
+    left = min(len(prefix), max(rest // 2, rest - len(suffix)))
+    before = prefix[len(prefix) - left :].decode(errors="ignore")
+    after = suffix[: rest - left].decode(errors="ignore")
+    return Sentence(sentence.reading, span.start - len(before), before + answer + after)
+
+
+def _sentences_for_prompt(
+    question: str, item: Reading, budget: int, documents: int
+) -> list[Sentence]:
+    body = item.document["content"]
+    count = 96 // documents
+    limit = 3900 if documents == 1 else 1600
+    base = min(max(0, item.span.end - limit + 300), max(0, len(body) - limit))
+    rows = [
+        Sentence(item, base + m.start() + len(m[0]) - len(m[0].lstrip()), m[0].strip())
+        for m in _LINE.finditer(body[base : base + limit])
+        if m[0].strip()
+    ]
+    sizes = [len(row.text.encode()) for row in rows]
+    if len(rows) <= count and sum(sizes) <= budget:
+        return rows
+    center = next(
+        (
+            i
+            for i, row in enumerate(rows)
+            if row.start <= item.span.start < row.start + len(row.text)
+        ),
+        None,
+    )
+    if center is None:
+        raise ValueError("Reader proposal missing from its source window")
+    if sizes[center] > budget:
+        return [_excerpt(rows[center], budget)]
+    # Reserve the answer's sentence first. Spend the rest on query anchors
+    # and adjacent context, retaining the source order and original offsets.
+    ranked = sentence_window([row.text for row in rows], evidence_terms(question))
+    nearby = sorted(range(len(rows)), key=lambda i: abs(i - center))
+    picked = {center}
+    budget -= sizes[center]
+    for i in [*ranked, *nearby]:
+        if len(picked) >= count:
+            break
+        if i not in picked and sizes[i] <= budget:
+            picked.add(i)
+            budget -= sizes[i]
+    return [rows[i] for i in sorted(picked)]
+
+
 def prompt(question: str, readings: list[Reading]) -> tuple[str, dict[str, Sentence]]:
     if not question.strip() or not 1 <= len(readings) <= 3:
         raise ValueError("Expected a question and one to three passages")
     lines = [f"질문: {question}"]
     references: dict[str, Sentence] = {}
-    for item in readings:
-        doc = item.document
-        lines.append(f"<문서> {doc['title'][:120]}")
-        limit = 3900 if len(readings) == 1 else 1600
-        # Keep a late proposal in the context without changing source coordinates.
-        body = doc["content"]
-        base = min(max(0, item.span.end - limit + 300), max(0, len(body) - limit))
-        matches = list(_LINE.finditer(body[base : base + limit]))
-        # Also bound per-sentence overhead in lists of very short items.
-        count = 96 // len(readings)
-        center = next((j for j, m in enumerate(matches) if base + m.end() > item.span.start), 0)
-        first = max(0, min(center - count // 2, len(matches) - count))
-        for match in matches[first : first + count]:
-            line = match[0].strip()
-            if not line:
-                continue
-            label = str(len(references) + 1)
-            left = base + match.start() + len(match[0]) - len(match[0].lstrip())
-            references[label] = Sentence(item, left, line)
-            lines.append(line)
+    share = _PASSAGE_BYTES // len(readings)
+    # Let short passages donate space to longer ones.
+    sizes = [len(item.document["content"].encode()) for item in readings]
+    extra = sum(max(0, share - size) for size in sizes)
+    bonus = extra // max(1, sum(size > share for size in sizes))
+    for item, size in zip(readings, sizes, strict=True):
+        lines.append(f"<문서> {item.document['title'][:120]}")
+        limit = share + bonus if size > share else share
+        previous = None
+        for row in _sentences_for_prompt(question, item, limit, len(readings)):
+            if previous is not None and item.document["content"][previous : row.start].strip():
+                lines.append("…")
+            references[str(len(references) + 1)] = row
+            lines.append(row.text)
+            previous = row.start + len(row.text)
     if not references:
         raise ValueError("Empty evidence")
     return "\n".join([*lines, f"질문: {question}", "정답:"]), references
@@ -215,6 +284,11 @@ def _decode(question: str, refs: dict[str, Sentence], raw: str) -> tuple[Reading
         and sentence.start <= span.start < span.end <= sentence.start + len(sentence.text)
     ):
         offset = span.start - sentence.start
+    positions = whole_offsets(sentence, answer)
+    if offset not in positions:
+        if len(positions) != 1:
+            raise ValueError("Ambiguous or incomplete number or identifier")
+        offset = positions[0]
     start = sentence.start + offset
     return sentence.reading, {
         "source_id": sentence.reading.document["id"],
@@ -513,7 +587,7 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
     if prior := predecessor(question, readings[0]):
         return _finalize(question, readings[0], prior)
     if confident(question, readings[0]):
-        return _finalize(question, readings[0], vars(readings[0].span))
+        return _finalize(question, readings[0], corroborated_entity(readings[0], readings[1:]))
     # No possible answer in this shortlist would satisfy the support gate.
     if all(item.support <= 0 and item.span.score <= 8 for item in readings):
         return None

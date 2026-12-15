@@ -1,3 +1,4 @@
+import json
 from copy import deepcopy
 
 import pytest
@@ -93,3 +94,29 @@ def test_prepared_inputs_require_the_entire_reserved_panel(monkeypatch, tmp_path
     (tmp_path / f"klue.{changed}.json").write_bytes(td.encode(panel[changed][::-1]))
     with pytest.raises(ValueError, match="panel has changed"):
         panels.rebuild_round("round-1", "klue", None, prepared_dir=tmp_path)
+
+
+def test_later_reservation_is_disjoint_and_cannot_supply_klue():
+    assert panels.reservation_sha("round-3") == panels.MODEL_LOCK_SHA
+    assert td.sha(panels.TYDI_RESERVE.read_bytes()) == panels.reservation_sha("round-4")
+    extension = panels._round_spec("round-4", "tydi")
+    assert len(set(extension["questions"])) == 40
+    assert len(set(extension["documents"])) == 80
+    assert extension["documents_count"] == 2885
+    assert extension["shard"] == 5
+    for previous in json.loads(panels.MODEL_LOCK.read_bytes())["panels"].values():
+        for key in ("questions", "documents"):
+            assert set(extension[key]).isdisjoint(previous["tydi"][key])
+    with pytest.raises(ValueError, match="No independent panel"):
+        panels._round_spec("round-4", "klue")
+
+
+def test_reservation_extension_verifies_parent_and_artifact(monkeypatch, tmp_path):
+    file = tmp_path / "reserve.json"
+    file.write_bytes(td.encode({"parent_lock": "0" * 64, "panels": {}}))
+    monkeypatch.setattr(panels, "TYDI_RESERVE", file)
+    with pytest.raises(ValueError, match="reservation"):
+        panels._round_spec("round-4", "tydi")
+    monkeypatch.setattr(panels, "TYDI_RESERVE_SHA", td.sha(file.read_bytes()))
+    with pytest.raises(ValueError, match="reservation"):
+        panels._round_spec("round-4", "tydi")

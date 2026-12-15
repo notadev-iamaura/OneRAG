@@ -16,6 +16,8 @@ Row = dict[str, Any]
 LOCK = Path(__file__).resolve().parents[1] / "docs/release-readiness/rag-chat-holdout.json"
 MODEL_LOCK = LOCK.with_name("rag-chat-model-panels.json")
 MODEL_LOCK_SHA = "455c2f0608652b657c81ad15043e8043587b30b44d01d1317da99bdfd26beaee"
+TYDI_RESERVE = LOCK.with_name("rag-chat-model-tydi-reserve.json")
+TYDI_RESERVE_SHA = "9397f27b2d0a5cbf9e1c30339edef1fadcb854f86003e10877c581f1ec5172d8"
 
 
 def _klue(rows: list[Row], spec: Row) -> Row:
@@ -98,23 +100,39 @@ def rebuild(dataset: str, source: Path) -> Row:
     return panel
 
 
+def reservation_sha(name: str) -> str:
+    return TYDI_RESERVE_SHA if name == "round-4" else MODEL_LOCK_SHA
+
+
+def _round_spec(name: str, dataset: str) -> Row:
+    raw = MODEL_LOCK.read_bytes()
+    if td.sha(raw) != MODEL_LOCK_SHA:
+        raise ValueError("The model comparison reservation has changed")
+    if name == "round-4":
+        raw = TYDI_RESERVE.read_bytes()
+        if td.sha(raw) != TYDI_RESERVE_SHA or json.loads(raw)["parent_lock"] != MODEL_LOCK_SHA:
+            raise ValueError("Changed or unrelated TyDi reservation")
+    datasets = json.loads(raw)["panels"].get(name, {})
+    if dataset not in datasets:
+        raise ValueError("No independent panel reserved for this dataset and round")
+    spec: Row = datasets[dataset]
+    return spec
+
+
 def rebuild_round(
     name: str, dataset: str, source: Path | None, *, prepared_dir: Path | None = None
 ) -> Row:
     """Require the same locked content whether rebuilt from the table or loaded locally."""
-    if (source is None) == (prepared_dir is None):
+    if source is not None and prepared_dir is not None:
         raise ValueError("Provide exactly one table or prepared directory")
-    raw = MODEL_LOCK.read_bytes()
-    if td.sha(raw) != MODEL_LOCK_SHA:
-        raise ValueError("The model comparison reservation has changed")
-    spec = json.loads(raw)["panels"][name][dataset]
+    spec = _round_spec(name, dataset)
     if prepared_dir is not None:
         panel = {
             key: json.loads((prepared_dir / f"{dataset}.{key}.json").read_bytes())
             for key in ("corpus", "questions", "labels")
         }
     elif source is None:
-        raise ValueError("Missing source table")
+        raise ValueError("Provide exactly one table or prepared directory")
     elif dataset == "klue":
         panel = _klue(parquet_rows(source, td.TRAIN_SHA256), spec)
     else:

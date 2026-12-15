@@ -12,7 +12,7 @@ from statistics import median
 from typing import Any
 
 from scripts.rag_chat_benchmark import model_files, paired_report, predict
-from scripts.rag_chat_panels import MODEL_LOCK_SHA, rebuild_round
+from scripts.rag_chat_panels import rebuild_round, reservation_sha
 from scripts.rag_evidence_product_smoke import generation
 from scripts.rag_growth_ko_eval import grade, write_new
 from scripts.rag_growth_local import Corpus, agent_sha256, file_sha256
@@ -123,11 +123,13 @@ async def run(args: argparse.Namespace) -> Row:
     if not all("model.safetensors" in files for files in models.values()):
         raise ValueError("Missing local model weights")
     previous = None
+    times = {}
     async with generation(args) as model:
         if args.dataset == "tydi":
             # Keep a separate control before changing fusion. The paired reader
             # comparison below must still see exactly the same search results.
             original = await predict(base, retriever, panel["questions"])
+            times["original_search"] = latency(original)
             if args.details:
                 write_new(args.details / "original-search.json", original)
             previous = grade(original, panel["labels"], docs)["summary"]
@@ -157,9 +159,9 @@ async def run(args: argparse.Namespace) -> Row:
         "gguf_sha256": args.gguf_sha256,
         "model_alias": args.model_alias,
         "panel_sha256": sha(encode(panel)),
-        "lock_sha256": MODEL_LOCK_SHA,
+        "lock_sha256": reservation_sha(args.round),
         "code_sha256": revision,
-        "latency": {BASELINE: latency(control), CANDIDATE: latency(rows)},
+        "latency": {**times, BASELINE: latency(control), CANDIDATE: latency(rows)},
         "original_search": original_summary,
         "passes": passes(report) and passes({**report, "baseline": original_summary}),
         **report,
@@ -169,7 +171,9 @@ async def run(args: argparse.Namespace) -> Row:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", choices=("klue", "tydi"), required=True)
-    parser.add_argument("--round", choices=("round-1", "round-2", "round-3"), required=True)
+    parser.add_argument(
+        "--round", choices=("round-1", "round-2", "round-3", "round-4"), required=True
+    )
     data = parser.add_mutually_exclusive_group(required=True)
     data.add_argument("--source", type=Path, help="Pinned public table")
     data.add_argument("--prepared-dir", type=Path, help="Previously reconstructed panel directory")
@@ -183,6 +187,8 @@ def main() -> int:
     parser.add_argument("--gguf-sha256", required=True)
     parser.set_defaults(backend="gguf")
     args = parser.parse_args()
+    if args.round == "round-4" and args.dataset != "tydi":
+        parser.error("Only TyDi has an unused panel for round-4")
     if args.dataset == "tydi" and not args.embedding_dir:
         parser.error("Provide a local E5 directory for TyDi")
     if not 0 < args.port < 65536 or not args.model_file.is_absolute():
