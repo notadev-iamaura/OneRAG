@@ -1,0 +1,139 @@
+{
+  "commit": "cc5dee36adb452455970768af7769966612f7c41",
+  "evaluation": "regression_after_review",
+  "independent": false,
+  "compared_with_commit": "bc6aebd490b4f26ac4add6fd9911eec26b5a97e7",
+  "code_sha256": "3e60153e38466b43ea25f225afdab59c3740a20a8d3c4b807774ce58cccc07aa",
+  "model_alias": "onerag-gem",
+  "gguf_sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+  "device": "mps",
+  "server_flags": "--load-mode mmap -ngl all -ub 128 --log-disable",
+  "policy": "joint_korean_span",
+  "datasets": {
+    "tydi": {
+      "source_round": "round-11",
+      "complete_panel": true,
+      "question_numbers": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40
+      ],
+      "full_panel_sha256": "0f0cbf28344459dec6ec78385f0faac57fc0b0e5df1f0e70cc82b6a079c4c183",
+      "ordered_question_ids_sha256": "055a4b6b7a5d06c8ba9030e61403bc83e28692f0f2fbd9d1811d4beacb02c910",
+      "ranking_sha256": "4ea90f135f130f37343a25a16b3d8911a65918cd808f2c382f3083d774a89bc3",
+      "same_search_order_as_previous": true,
+      "grounded": {
+        "n": 20,
+        "before": 10,
+        "after": 11,
+        "gained": 1,
+        "lost": 0
+      },
+      "correct_abstention": {
+        "n": 20,
+        "before": 18,
+        "after": 19,
+        "gained": 1,
+        "lost": 0
+      },
+      "statuses": {
+        "abstained": 21,
+        "answered": 19
+      },
+      "failures": {
+        "false_answer": 1,
+        "other_source": 4,
+        "answer_text": 3,
+        "false_abstention": 2
+      },
+      "changed_responses": [
+        {
+          "question_number": 21,
+          "before": "false_answer",
+          "after": "correct"
+        },
+        {
+          "question_number": 35,
+          "before": "other_source",
+          "after": "correct"
+        },
+        {
+          "question_number": 40,
+          "before": "false_abstention",
+          "after": "answer_text"
+        }
+      ]
+    },
+    "klue": {
+      "source_round": "round-11",
+      "complete_panel": false,
+      "question_numbers": [
+        34,
+        38,
+        58,
+        70
+      ],
+      "full_panel_sha256": "92d95809723261dd71d2a596e630f23288fb15ca8a81c1263a8f9624392a8ee0",
+      "ordered_question_ids_sha256": "2ade1f0a5e6d3715620126719a43c13e7a483266efa779195378d7330d3ace9b",
+      "ranking_sha256": "32994ed5ac647a5a4d8307d020da9feed3c34601abc824a43860247d0310968d",
+      "same_search_order_as_previous": true,
+      "grounded": {
+        "n": 2,
+        "before": 2,
+        "after": 2,
+        "gained": 0,
+        "lost": 0
+      },
+      "correct_abstention": {
+        "n": 2,
+        "before": 2,
+        "after": 2,
+        "gained": 0,
+        "lost": 0
+      },
+      "statuses": {
+        "abstained": 2,
+        "answered": 2
+      },
+      "failures": {},
+      "changed_responses": []
+    }
+  }
+}
