@@ -1,0 +1,119 @@
+{
+  "dataset": "klue",
+  "round": "mixed-4",
+  "corpus_kind": "klue_mrc_with_wikipedia_background",
+  "commit": "f2aa193e4e88561a0ef577b138f98cd762c2c77f",
+  "code_sha256": "a2cb1406fa64979705f7eff10cbe1e2de28cbeed51dcc8e2dff0aa3fc9085bbe",
+  "lock_sha256": "74367563b843e3798821dd01ee5c6b466c2235528edfa98a6e395a42e6c3b630",
+  "panel_sha256": "b241179b6b659af29e9dcbee522f318f4481aade418c52e6b031d48d01bb24bf",
+  "ranking_sha256": "27189793a517523c29efb1817e2a6dda2249edbb81d65ec683069cf1bc8d3989",
+  "annotation": "official",
+  "counts": {
+    "corpus": 512,
+    "labels": 80,
+    "questions": 80
+  },
+  "policies": [
+    "checked_korean_span",
+    "joint_korean_span"
+  ],
+  "top_k": [
+    1,
+    4
+  ],
+  "device": "mps",
+  "model_alias": "onerag-gem",
+  "gguf_sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+  "server_flags": "--load-mode mmap --device none -ngl 0 --no-repack --no-op-offload -ub 128 --log-disable",
+  "weights": {
+    "reader": {
+      "config.json": "703f1a972c40f94125abf63172d8f96d17d69c5c19ec63a89d1b6afcce4638e6",
+      "eval_results.json": "0dd11cf908e62c4b759ee68e273b1b06bbe42572a39e307c263e6d23d00c40fb",
+      "model.safetensors": "b55bdfc6c8ccc6a11aa3b8971474ba9b69ade8fbbf5f466808de1a7d8b3b1d2e",
+      "special_tokens_map.json": "63cd5b53789b3b5ae2c3d7aa377bcba1557ff0b41dc69ce07b94350ea32291c2",
+      "tokenizer.json": "3c566bf9b0f40915b9a140c13a8828ccd67372bf5341ffedae8d96cee435eb2a",
+      "tokenizer_config.json": "8b5dfbc516df7c4fc4c43cab0d29bd57e76856ce22f38ac26bb1fa3db158cd25",
+      "vocab.txt": "1ad4978b5dbe269dcc402a3c6eb71ceab21d712bca3b7d3b9994845e54cdcb39"
+    },
+    "verifier": {
+      "config.json": "1f7092ef468dc9f841f5bfbb9d60095b8057f40d9179c437a743d1aa044fe9d0",
+      "model.safetensors": "7b6ac5dbac2c1bad001f730b019d0e416ffdeb9e487a996fb36440323b605655",
+      "special_tokens_map.json": "63cd5b53789b3b5ae2c3d7aa377bcba1557ff0b41dc69ce07b94350ea32291c2",
+      "tokenizer.json": "dacfab652386ca05c69f0639e623c71754ae01e2a5d3c88ed16e86ba11ce9dc3",
+      "tokenizer_config.json": "8c335996b382be0daf5ca42ddf4a91efbecf76826ccf26c9e46dd4bb424ded96"
+    }
+  },
+  "paired_baseline": {
+    "grounded": {
+      "correct": 18,
+      "n": 40,
+      "wilson95_percent": [
+        30.71,
+        60.17
+      ]
+    },
+    "correct_abstention": {
+      "correct": 34,
+      "n": 40,
+      "wilson95_percent": [
+        70.93,
+        92.94
+      ]
+    },
+    "answer_text_exact": 19,
+    "answered_positive": 31,
+    "statuses": {
+      "abstained": 43,
+      "answered": 37,
+      "error": 0
+    }
+  },
+  "candidate": {
+    "grounded": {
+      "correct": 20,
+      "n": 40,
+      "wilson95_percent": [
+        35.2,
+        64.8
+      ]
+    },
+    "correct_abstention": {
+      "correct": 34,
+      "n": 40,
+      "wilson95_percent": [
+        70.93,
+        92.94
+      ]
+    },
+    "answer_text_exact": 20,
+    "answered_positive": 29,
+    "statuses": {
+      "abstained": 40,
+      "answered": 33,
+      "error": 7
+    }
+  },
+  "changes": {
+    "answerable": {
+      "gained": 6,
+      "lost": 4
+    },
+    "unanswerable": {
+      "gained": 3,
+      "lost": 3
+    }
+  },
+  "no_retrieval": 0,
+  "latency": {
+    "checked_korean_span": {
+      "median_ms": 715.42,
+      "p95_ms": 1086.08
+    },
+    "joint_korean_span": {
+      "median_ms": 47096.35,
+      "p95_ms": 125770.46
+    }
+  },
+  "both_at_least_80": false,
+  "passes": false
+}
