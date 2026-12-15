@@ -86,6 +86,9 @@ class ExtractiveReaderConfig:
 
 @lru_cache(maxsize=2)
 def _load_reader(profile: ExtractiveReaderConfig) -> Any:
+    if profile.evidence_policy == "joint_korean_span":
+        from ..generation.tydi_evidence_spans import KoreanEvidenceProposer
+        return KoreanEvidenceProposer(profile.boundary_model_dir, profile.device)
     if profile.implementation == "ko_multi_passage":
         from ..generation.korean_reranked_passage_reader import KoreanRerankedPassageReader
         assert profile.threshold is not None
@@ -237,8 +240,6 @@ def _require_local_client(model: Any) -> None:
 
 def _joint_readings(profile: ExtractiveReaderConfig, question: str,
                     documents: list[dict[str, Any]]) -> list[Reading]:
-    encoder = ExtractiveReaderConfig(implementation="ko_encoder", model_dir=profile.boundary_model_dir,
-                                      device=profile.device)
     with _inference_lock:
         verifier = _load_sufficiency(profile.sufficiency_model_dir, profile.device)
         # The verifier expands each passage into two sequences. Cap the
@@ -250,8 +251,28 @@ def _joint_readings(profile: ExtractiveReaderConfig, question: str,
             if len(values) != len(batch):
                 raise ValueError("Missing passage sufficiency scores")
             scores.extend(values)
-        spans = _load_reader(encoder).predict_spans(question, documents)
-    return [Reading(doc, span, score) for doc, span, score in zip(documents, spans, scores, strict=True)]
+        groups = _load_reader(profile).propose(question, documents, limit=8)
+        readings = []
+        for doc, pool, score in zip(documents, groups, scores, strict=True):
+            if not pool:
+                raise ValueError("Missing Korean span proposals")
+            readings.append(Reading(doc, pool[0], score, tuple(pool[1:])))
+        # The full verifier sees a prefix only. Recheck a short window around
+        # strong late proposals while keeping all offsets in the original text.
+        from dataclasses import replace
+
+        for i, item in enumerate(readings):
+            span = item.span
+            if item.support > 0 or span.score <= 4 or span.start <= 245:
+                continue
+            text = item.document["content"]
+            window = text[span.start - 245:span.end + 135]
+            local, = verifier.scores(question, [{**item.document, "content": window}])
+            if not isfinite(local):
+                raise ValueError("Invalid local support score")
+            if local > 1:
+                readings[i] = replace(item, support=local - 1)
+    return readings
 
 
 async def _read_verified_evidence(profile: ExtractiveReaderConfig, model: Any, question: str,

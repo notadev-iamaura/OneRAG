@@ -55,12 +55,12 @@ async def test_real_assembly_checks_locality_and_uses_original_offsets(monkeypat
         await agent.extract_from_sources(profile(), model, question, evidence)
     model.generate_text.assert_not_awaited()
     reader, support = Mock(), Mock()
-    reader.predict_spans.return_value = [first.span, second.span]
+    reader.propose.return_value = [[first.span], [second.span]]
     support.scores.return_value = [-3, 6]
     monkeypatch.setattr(agent, "_load_reader", lambda *_: reader)
     monkeypatch.setattr(agent, "_load_sufficiency", lambda *_: support)
     model.base_url = "http://127.0.0.1:8100"
-    model.generate_text.return_value = "[3] 3만원"
+    model.generate_text.return_value = "3만원"
     result = await agent.extract_from_sources(profile(), model, question, evidence)
     assert result is not None
     answer, citation = result
@@ -331,7 +331,7 @@ def test_multi_passage_support_stays_aligned_in_bounded_batches(monkeypatch):
     ]
     qa, support = Mock(), Mock()
     support.scores.side_effect = [[0, 1, 2], [3, 4, 5], [6, 7]]
-    qa.predict_spans.return_value = [r.span for r in values]
+    qa.propose.return_value = [[r.span] for r in values]
     monkeypatch.setattr(agent, "_load_reader", lambda *_: qa)
     monkeypatch.setattr(agent, "_load_sufficiency", lambda *_: support)
     res = agent._joint_readings(profile(top_k=8), "행사는?", [r.document for r in values])

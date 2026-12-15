@@ -9,7 +9,7 @@ from scripts.rag_chat_model_comparison import passes, profiles
 from scripts.rag_growth_tydi_ko_transfer_panels import qid
 
 
-@pytest.mark.parametrize(("dataset", "depth"), [("klue", (1, 2)), ("tydi", (3, 8))])
+@pytest.mark.parametrize(("dataset", "depth"), [("klue", (1, 4)), ("tydi", (3, 8))])
 def test_models_use_the_same_checkpoint_and_fixed_limits(dataset, depth, tmp_path):
     old, new = [ExtractiveReaderConfig(**r) for r in profiles(dataset, tmp_path, tmp_path, "cpu")]
     assert old.model_dir == new.boundary_model_dir

@@ -41,7 +41,7 @@ def profiles(dataset: str, reader_dir: Path, verifier_dir: Path, device: str) ->
             **common,
             "implementation": "generative",
             "boundary_model_dir": reader,
-            "top_k": 2 if dataset == "klue" else 8,
+            "top_k": 4 if dataset == "klue" else 8,
             "evidence_policy": CANDIDATE,
         },
     )
@@ -78,6 +78,9 @@ def code_hash() -> str:
     ]
     for name in (
         "korean_joint_reader",
+        "korean_literal_choice",
+        "tydi_evidence_spans",
+        "english_span_proposals",
         "korean_question_constraints",
         "korean_span_reader",
         "korean_corroborated_evidence",
