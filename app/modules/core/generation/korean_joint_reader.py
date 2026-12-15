@@ -9,7 +9,12 @@ from typing import Any
 
 from ....lib.evidence_sentences import evidence_terms, sentence_window
 from .grounded_span import answer_offset
-from .korean_calendar_evidence import calendar_context, more_precise_date, remaining_conditions
+from .korean_calendar_evidence import (
+    calendar_context,
+    more_precise_date,
+    office_holder,
+    remaining_conditions,
+)
 from .korean_corroborated_evidence import _verified, select_supported_extent
 from .korean_evidence_safety import _inside_identifier, safe_extent, safe_mention
 from .korean_literal_choice import (
@@ -90,6 +95,27 @@ def rerank(question: str, readings: list[Reading]) -> list[Reading]:
             and relation_supported(question, item.span.quote, item.span.answer)
         ):
             penalty -= 6
+        if (
+            item.support > 0
+            and item.span.score > 8
+            and office_holder(question, item.span.quote, item.span.answer)
+        ):
+            penalty -= 6
+        if (
+            re.fullmatch(r"매년 \d{1,2}월 \d{1,2}일", item.span.answer)
+            and re.search(r"언제|날짜|기념일", question)
+            and not re.search(r"처음|최초|작년|올해|\d{3,4}년", question)
+            and item.support > 2
+            and item.span.score > 8
+            and any(
+                x.span.answer == item.span.answer[3:]
+                and x.document["title"] == doc["title"]
+                and x.support > 0
+                and x.span.score > 4
+                for x in readings
+            )
+        ):
+            penalty -= 5
         if more_precise_date(question, item, readings):
             penalty -= 4
         answer = item.span.answer
@@ -371,6 +397,20 @@ def _prefer_focus(question: str, item: Reading, generated: Row) -> bool:
         return False
     if _attested_name(question, item, generated):
         return True
+    if (
+        span.score > 4
+        and re.search(r"이름|명칭|업계|업종|부문|분야", question)
+        and not re.search(r"금액|단위|수치|몇|포함|영문|표기|원어", question)
+        and re.fullmatch(
+            re.escape(span.answer)
+            + r"\((?:[A-Za-z][A-Za-z .-]{1,40}|\d[\d.,만억]*\s*(?:명|개|원|%))\)",
+            generated["answer"],
+        )
+    ):
+        return any(
+            s.start == generated["start"] and s.end == generated["end"] and s.score > 0
+            for s in item.alternatives
+        )
     if _CATEGORY.search(question) and re.search(r"\d+\s*(?:명|개|건|%)", generated["answer"]):
         category = _GROUP.fullmatch(span.answer.replace(" ", ""))
         if category and category[1] in generated["answer"].replace(" ", ""):
@@ -396,7 +436,21 @@ def focus(question: str, item: Reading, span: Row) -> Row:
     date = _CALENDAR.fullmatch(answer)
     place = _PROPER_PLACE.fullmatch(answer)
     people = _PEOPLE.fullmatch(answer)
-    if date and _YEAR_ONLY.search(question) and not _MORE_PRECISE.search(question):
+    if (
+        re.fullmatch(r"\d{1,2}월\s*\d{1,2}일", answer)
+        and re.search(r"언제|기념일|날짜", question)
+        and not re.search(r"몇\s*월|그해|올해|작년|처음|최초|\d{3,4}년", question)
+        and item.span.answer == "매년 " + answer
+        and item.span.score > 4
+        and item.span.end == b
+        and item.span.start >= span["quote_start"]
+    ):
+        a = item.span.start
+    elif (multiplier := re.fullmatch(r"(\d+(?:[.]\d+)?배)\s+([가-힣]{1,8})", answer)) and re.search(
+        re.escape(multiplier[2]) + r"\s*배율", question
+    ):
+        b = a + multiplier.end(1)
+    elif date and _YEAR_ONLY.search(question) and not _MORE_PRECISE.search(question):
         b = a + date.end(1)
     elif (
         amount and _PRICE.search(question) and not re.search(r"및|각각|이상인지|이하인지", question)
@@ -447,7 +501,40 @@ def _best_mention(question: str, item: Reading, chosen: Row) -> Row:
     # A single sentence with more matching words may be about the wrong
     # event. Recheck its attribution even if the lexical pass moved it.
     linked = adjacent_attribution(question, item.document, moved)
-    return safe_mention(item.document, moved, linked)
+    if linked is not moved:
+        return safe_mention(item.document, moved, linked)
+    # One question-specific start/end prediction is stronger than the first
+    # string occurrence. Do not drop an explicit condition or split a number.
+    if len(moved["answer"]) >= 2 and not re.search(r"각각|모두|함께", question):
+        for proposal in (item.span, *item.alternatives):
+            if proposal.answer != moved["answer"] or proposal.score <= 4:
+                continue
+            if proposal.start == moved["start"]:
+                break
+            if re.match(r"[\d+−-]", moved["answer"]):
+                break
+            # Keep a distinguishing phrase even when another clause is a
+            # better match for the document's repeated subject.
+            anchors = {
+                s
+                for s in re.findall(r"(?=([가-힣]{3}))", question)
+                if s in moved["quote"]
+                and s not in item.document["title"]
+                and s not in proposal.quote
+            }
+            if anchors:
+                break
+            qualifiers = set(
+                re.findall(r"\d+(?:[.,]\d+)?\s*(?:년|월|일|시간|차|회|명|%|세기)", question)
+            )
+            if any(key in moved["quote"] and key not in proposal.quote for key in qualifiers):
+                break
+            if incompatible(
+                question, proposal.quote, item.document["title"], item.document["content"]
+            ):
+                break
+            return safe_mention(item.document, moved, vars(proposal))
+    return moved
 
 
 _FILLER = frozenset("있는 되는 하는 하게 있게 어떤 것은 언제 누구 얼마 어디에서 무엇 시기".split())
@@ -612,13 +699,38 @@ def resolve(
             return _finalize(question, item, year)
         if item.support <= 0 and (item.span.score <= 8 or item.span.answer != generated["answer"]):
             return None
+        if item.support <= 1:
+            quote = generated["quote"]
+            years = set(re.findall(r"(?<!\d)\d{4}년", question))
+            if years and not all(y in quote for y in years):
+                return None
+            pair = re.match(r"^(\w{3,})(?:와|과)\s+(\w{3,}?)(?:은|는|이|가)\s", question)
+            if pair and not all(x in quote for x in pair.groups()):
+                return None
         if item.support <= -3:
             # A shared literal can answer a nearby but different question. Require
             # a named topic in the request to override a strong negative judgment.
             title = "".join(item.document["title"].casefold().split())
             if len(title) < 2 or title not in "".join(question.casefold().split()):
                 return None
+            if len(question.split()) > 3:
+                rest = question.replace(item.document["title"], " ")
+                if not any(x in generated["quote"] for x in re.findall(r"(?=([가-힣]{3}))", rest)):
+                    return None
         chosen = choose_extent(question, item, generated)
+        # Trimming an explanation must not silently replace its source
+        # occurrence with an identical noun in an unrelated sentence.
+        short = chosen["answer"]
+        if (
+            len(short) >= 2
+            and generated["answer"].startswith(short + " ")
+            and generated["answer"].count(short) == 1
+            and not re.search(r"\d", short)
+        ):
+            here = {**generated, "answer": short, "end": generated["start"] + len(short)}
+            anchored = safe_mention(item.document, chosen, here)
+            if anchored["start"] == here["start"]:
+                return _finalize(question, item, here, keep_position=True)
         item, chosen = _complete_list(question, readings[0], item, chosen)
     return _finalize(question, item, chosen)
 
@@ -638,10 +750,14 @@ def _complete_attribution(item: Reading, chosen: Row) -> Row:
     return {**chosen, "quote": quote + tail[0], "quote_end": right + tail.end()}
 
 
-def _finalize(question: str, item: Reading, chosen: Row) -> Row | None:
+def _finalize(
+    question: str, item: Reading, chosen: Row, *, keep_position: bool = False
+) -> Row | None:
     doc = item.document
     chosen = _complete_attribution(item, chosen)
-    selected = _best_mention(question, item, focus(question, item, chosen))
+    selected = focus(question, item, chosen)
+    if not keep_position:
+        selected = _best_mention(question, item, selected)
     selected = calendar_context(question, item, selected)
     if _inside_identifier(doc["content"], selected["start"], selected["end"]):
         raise ValueError("The selected answer splits an identifier or number")
@@ -662,9 +778,25 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
         raise ValueError("Empty question")
     if prior := predecessor(question, readings[0]):
         return _finalize(question, readings[0], prior)
-    if confident(question, readings[0]):
+    tenures = [
+        item
+        for item in readings
+        if item.support > 1
+        and item.span.score > 8
+        and office_holder(question, item.span.quote, item.span.answer)
+    ]
+    if tenures:
+        if len({item.span.answer for item in tenures}) > 1:
+            return None
+        return _finalize(question, tenures[0], vars(tenures[0].span))
+    if confident(question, readings[0], tuple(readings[1:])):
         return _finalize(question, readings[0], corroborated_entity(readings[0], readings[1:]))
     # No possible answer in this shortlist would satisfy the support gate.
+    if re.search(r"(?:모두|전부|합해서|합쳐서|총)\s*몇", question) and all(
+        item.support <= 0 for item in readings
+    ):
+        # A salient subtotal in an insufficient passage cannot certify a total.
+        return None
     if all(item.support <= 0 and item.span.score <= 8 for item in readings):
         return None
     payload, refs = prompt(question, readings)

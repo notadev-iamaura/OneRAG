@@ -26,6 +26,7 @@ _NEEDS_REVIEW = re.compile(
     r"이유|원인|어떻게|왜\s|어떠한|뜻은|의미|후임|전임|비교|중에서"
 )
 _SIMPLE = re.compile(r"[가-힣A-Za-z0-9]+(?:[.,]\d+)*%?(?:\s+[가-힣A-Za-z0-9]+){0,3}")
+_HORIZONTAL = str.maketrans({"\u00a0": " ", "\u2007": " ", "\u202f": " "})
 _PREFIX = re.compile(r"^(?:정답|답변|답)\s*[:：]\s*")
 
 
@@ -113,7 +114,7 @@ def _calendar_endpoint(question: str, first: Reading) -> bool:
     return span.start == span.quote_start + match.start(1) and span.answer == match[1]
 
 
-def confident(question: str, first: Reading) -> bool:
+def confident(question: str, first: Reading, others: tuple[Reading, ...] = ()) -> bool:
     """A high margin against no-answer is insufficient if another answer is nearly tied."""
     span = first.span
     if "요일" in question:
@@ -121,7 +122,23 @@ def confident(question: str, first: Reading) -> bool:
     if not first.alternatives or first.support < 2 or span.score < 8:
         return False
     if span.score - max(s.score for s in first.alternatives) < 3:
-        return False
+        # Two different passages about the named subject must independently
+        # support the very same literal before relaxing a close span margin.
+        title = first.document["title"]
+        if (
+            len(title) < 2
+            or title not in question
+            or span.score < 12
+            or not any(
+                other.span.answer == span.answer
+                and other.span.score >= 12
+                and other.support >= 2
+                and other.document["title"] == title
+                and other.span.quote != span.quote
+                for other in others
+            )
+        ):
+            return False
     if re.search(r"기한|마감|시한|며칠", question):
         return False
     # A confident answer for a neighbouring title or organization is not evidence
@@ -232,6 +249,22 @@ def locate(question: str, refs: dict[str, Sentence], raw: str) -> str:
             return corroborated, len(terms & evidence_terms(sentence.text))
 
         return f"[{max(candidates, key=relevance)}] {answer}"
+    # One-for-one horizontal spaces preserve every source position, even for
+    # mixed-script definitions. Never simplify punctuation, signs or line breaks.
+    for answer in values:
+        if not answer or not re.search(r"[ \u00a0\u2007\u202f]", answer):
+            continue
+        plain = answer.translate(_HORIZONTAL)
+        originals = []
+        for key, sentence in refs.items():
+            text_view = sentence.text.translate(_HORIZONTAL)
+            for occurrence in re.finditer(re.escape(plain), text_view):
+                a, b = occurrence.span()
+                literal = sentence.text[a:b]
+                if a in whole_offsets(sentence, literal):
+                    originals.append((key, literal))
+        if len(originals) == 1:
+            return f"[{originals[0][0]}] {originals[0][1]}"
     # Recover only a unique Korean spacing variation, never a changed digit,
     # punctuation or identifier. Return exactly the original slice to the caller.
     if re.fullmatch(r"[가-힣 ]{3,100}", text):
@@ -344,8 +377,23 @@ def _corroborated_subphrase(question: str, item: Reading, generated: Row) -> Row
         and right.strip() in question
     ):
         return {**generated, "answer": span.answer, "end": span.end}
+    if (
+        not left
+        and re.search(r"몇\s*세부터|연령\s*(?:하한|기준)", question)
+        and re.fullmatch(r"\d+\s*세", span.answer)
+        and re.fullmatch(r"\s*이상(?:의)?(?:\s+[가-힣]+){0,2}", right)
+        and not re.search(r"미만|이하|까지|제외|범위|대상자", question + right)
+    ):
+        return {**generated, "end": span.end, "answer": span.answer}
     if span.score <= 4:
         return None
+    if (
+        re.search(r"몇\s*호", question)
+        and not right
+        and left.strip() in question
+        and re.fullmatch(r"제\s*\d+호", span.answer)
+    ):
+        return {**generated, "start": span.start, "answer": span.answer}
     if (
         left.strip() in {"국영", "민영", "공립", "사립", "국립", "시립"}
         and left.strip() in question
@@ -506,8 +554,29 @@ def supported_focus(question: str, item: Reading) -> bool:
         return False
     if "요일" in question or _PRIOR.search(question) or _UNFINISHED.search(item.span.answer):
         return False
+    attribute = re.search(r"의\s+([가-힣]{3,}?)(?:은|는|이|가)\s", question)
+    if attribute and attribute[1] not in item.span.quote:
+        return False
     if item.support > 2:
-        return True
+        if len(question.split()) < 4:
+            return True
+        common = {
+            "에서",
+            "무엇",
+            "누구",
+            "어느",
+            "어디",
+            "인가",
+            "언제",
+            "하는",
+            "있는",
+            "하는가",
+            "으로",
+            "에게",
+        }
+        return bool((evidence_terms(question) & evidence_terms(item.span.quote)) - common)
+    if missing_subject(question, "", item.span.quote):
+        return False
     if item.support <= 1 or item.span.score <= 8:
         return False
     return has_query_anchors(question, item.span.quote)

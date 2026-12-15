@@ -51,6 +51,16 @@ def incompatible(question: str, quote: str, title: str, body: str) -> bool:
         and definition[1] not in body.replace(title, "")
     ):
         return True
+    if ratio := re.search(r"(?<!\d)([1-9]\d{0,3})분의\s*([1-9]\d{0,3})(?!\d)", question):
+        if not re.search(
+            r"(?<!\d)" + re.escape(ratio[1]) + r"분의\s*" + re.escape(ratio[2]) + r"(?!\d)", quote
+        ):
+            durations = re.findall(r"(?<![\d.,])(\d{1,6})\s*(시간|분|초)(?!의)", quote)
+            if len(durations) == 2 and durations[0][1] == durations[1][1]:
+                a, b = [int(group[0]) for group in durations]
+                top, bottom = int(ratio[2]), int(ratio[1])
+                if a * bottom != b * top and b * bottom != a * top:
+                    return True
     hours = {str(_NUMBERS.get(t, t)) for t in _HOURS.findall(question)}
     if hours and not hours.issubset(str(_NUMBERS.get(t, t)) for t in _HOURS.findall(quote)):
         return True

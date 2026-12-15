@@ -22,6 +22,27 @@ _ELAPSED = re.compile(
 )
 
 
+_OFFICE_QUESTION = re.compile(
+    r"^\s*(\d{4})년(?:에|의)?\s+([가-힣]{2,12}?)(?:의)?\s+"
+    r"(대통령|총리|수상|국왕|여왕|황제|총독|시장|감독|회장)(?:은|는|이|가)?\s*누구"
+)
+_TENURE = r"\s*\((\d{4})년\s*[~∼–-]\s*(\d{4})년\)"
+
+
+def office_holder(question: str, quote: str, answer: str) -> bool:
+    """Resolve only an interior year of an explicit term of office, never a lifespan."""
+    match = _OFFICE_QUESTION.match(question)
+    if not match or not re.fullmatch(r"[가-힣]{2,12}(?:\s+[가-힣]{1,10}){0,4}", answer):
+        return False
+    subject = r"^\s*" + re.escape(answer) + r"(?:\([^()\n]{0,130}\))?[은는이가]\s+"
+    office = match[2] + r"(?:의)?\s+(?:제?\s*\d+대\s*)?"
+    for clause in (_TENURE + r"\s*" + match[3], match[3] + _TENURE):
+        term = re.match(subject + office + clause, quote)
+        if term and int(term[1]) < int(match[1]) < int(term[2]):
+            return not re.search(r"아니|않|거짓|가상|후보|가정|가설", quote)
+    return False
+
+
 def more_precise_date(question: str, item: Reading, others: list[Reading]) -> bool:
     """Prefer an attested day over a bare year for the same named subject and year."""
     if not re.search(r"언제|일자|날짜", question) or re.search(
@@ -139,6 +160,8 @@ def remaining_conditions(question: str, row: Row) -> str:
     """Remove only temporal constraints proven by this exact quote before numeric checks."""
     quote = row["quote"]
     a, b = row["start"] - row["quote_start"], row["end"] - row["quote_start"]
+    if office_holder(question, quote, row["answer"]):
+        return _YEARS.sub("", question, count=1)
     if period := _PERIOD.search(question):
         match = _comparison(question, quote)
         if match and match[1:3] == (a, b):
