@@ -12,6 +12,7 @@ from statistics import median
 from typing import Any
 
 from scripts.rag_chat_benchmark import model_files, paired_report, predict
+from scripts.rag_chat_mixed_klue import MIXED_SHA, mixed_panel
 from scripts.rag_chat_panels import rebuild_round, reservation_sha
 from scripts.rag_evidence_product_smoke import generation
 from scripts.rag_growth_ko_eval import grade, write_new
@@ -65,6 +66,7 @@ def code_hash() -> str:
         "scripts/rag_chat_panels.py",
         "scripts/rag_chat_benchmark.py",
         "scripts/rag_chat_model_comparison.py",
+        "scripts/rag_chat_mixed_klue.py",
         "scripts/rag_evidence_product_smoke.py",
         "scripts/rag_growth_ko_eval.py",
         "scripts/rag_evidence_holdouts_verify.py",
@@ -94,9 +96,10 @@ def code_hash() -> str:
         "passage_sufficiency",
     ):
         files.append(f"app/modules/core/generation/{name}.py")
-    return sha(
+    revision: str = sha(
         encode({"agent": agent_sha256(), "files": {k: file_sha256(root / k) for k in files}})
     )
+    return revision
 
 
 def latency(rows: list[Row]) -> Row:
@@ -106,7 +109,12 @@ def latency(rows: list[Row]) -> Row:
 
 async def run(args: argparse.Namespace) -> Row:
     revision = code_hash()
-    panel = rebuild_round(args.round, args.dataset, args.source, prepared_dir=args.prepared_dir)
+    if args.round == "mixed-4":
+        if args.dataset != "klue" or not args.source or not args.wiki_source:
+            raise ValueError("Mixed KLUE requires both original tables")
+        panel = mixed_panel(args.source, args.wiki_source)
+    else:
+        panel = rebuild_round(args.round, args.dataset, args.source, prepared_dir=args.prepared_dir)
     docs = panel["corpus"]
     base, candidate = profiles(args.dataset, args.reader_dir, args.verifier_dir, args.device)
     models = {"reader": model_files(args.reader_dir), "verifier": model_files(args.verifier_dir)}
@@ -159,7 +167,7 @@ async def run(args: argparse.Namespace) -> Row:
         "gguf_sha256": args.gguf_sha256,
         "model_alias": args.model_alias,
         "panel_sha256": sha(encode(panel)),
-        "lock_sha256": reservation_sha(args.round),
+        "lock_sha256": MIXED_SHA if args.round == "mixed-4" else reservation_sha(args.round),
         "code_sha256": revision,
         "latency": {**times, BASELINE: latency(control), CANDIDATE: latency(rows)},
         "original_search": original_summary,
@@ -172,10 +180,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", choices=("klue", "tydi"), required=True)
     parser.add_argument(
-        "--round", choices=("round-1", "round-2", "round-3", "round-4"), required=True
+        "--round", choices=("round-1", "round-2", "round-3", "round-4", "mixed-4"), required=True
     )
     data = parser.add_mutually_exclusive_group(required=True)
     data.add_argument("--source", type=Path, help="Pinned public table")
+    parser.add_argument("--wiki-source", type=Path, help="Pinned Korean Wikipedia background table")
     data.add_argument("--prepared-dir", type=Path, help="Previously reconstructed panel directory")
     for key in ("reader-dir", "verifier-dir", "model-file", "output"):
         parser.add_argument("--" + key, type=Path, required=True)
@@ -189,6 +198,11 @@ def main() -> int:
     args = parser.parse_args()
     if args.round == "round-4" and args.dataset != "tydi":
         parser.error("Only TyDi has an unused panel for round-4")
+    if args.round == "mixed-4":
+        if args.dataset != "klue" or not args.wiki_source or not args.source:
+            parser.error("Use --dataset klue, --source and --wiki-source for mixed-4")
+    elif args.wiki_source:
+        parser.error("Only mixed-4 accepts --wiki-source")
     if args.dataset == "tydi" and not args.embedding_dir:
         parser.error("Provide a local E5 directory for TyDi")
     if not 0 < args.port < 65536 or not args.model_file.is_absolute():
