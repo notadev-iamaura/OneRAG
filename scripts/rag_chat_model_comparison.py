@@ -78,10 +78,14 @@ def code_hash() -> str:
         "app/modules/core/routing/rule_based_router.py",
         "app/config/routing_rules_v2.yaml",
         "app/modules/core/agent/extractive_reader.py",
+        "app/modules/core/retrieval/bm25_engine/index.py",
+        "app/modules/core/retrieval/bm25_engine/tokenizer.py",
+        "app/modules/core/retrieval/bm25_engine/linked_titles.py",
         "app/modules/core/retrieval/retrievers/korean_hybrid_passage.py",
         "app/modules/core/retrieval/retrievers/local_span_retriever.py",
     ]
     for name in (
+        "korean_calendar_evidence",
         "korean_joint_reader",
         "korean_literal_choice",
         "tydi_evidence_spans",
@@ -133,15 +137,18 @@ async def run(args: argparse.Namespace) -> Row:
     previous = None
     times = {}
     async with generation(args) as model:
-        if args.dataset == "tydi":
-            # Keep a separate control before changing fusion. The paired reader
+        if args.dataset == "tydi" or args.round == "round-6":
+            # Keep a separate control before changing search. The paired reader
             # comparison below must still see exactly the same search results.
             original = await predict(base, retriever, panel["questions"])
             times["original_search"] = latency(original)
             if args.details:
                 write_new(args.details / "original-search.json", original)
             previous = grade(original, panel["labels"], docs)["summary"]
-            retriever.prefer_dense = True
+            if args.dataset == "tydi":
+                retriever.prefer_dense = True
+            else:
+                retriever.corpus.index.prefer_exact_mentions = True
         control = await predict(base, retriever, panel["questions"])
         if args.details:
             write_new(args.details / "baseline.json", control)

@@ -18,7 +18,10 @@ from threading import Lock
 from typing import Any
 
 from app.lib.logger import get_logger
-from app.modules.core.retrieval.bm25_engine.linked_titles import prioritize_linked_titles
+from app.modules.core.retrieval.bm25_engine.linked_titles import (
+    prioritize_linked_titles,
+    prioritize_unique_mention,
+)
 from app.modules.core.retrieval.bm25_engine.tokenizer import Tokenizer
 
 logger = get_logger(__name__)
@@ -35,9 +38,12 @@ class BM25Index:
         tokenizer: BM25 토크나이저 (Tokenizer Protocol — 언어별 구현 주입)
     """
 
-    def __init__(self, tokenizer: Tokenizer, *, linked_titles: bool = False) -> None:
+    def __init__(
+        self, tokenizer: Tokenizer, *, linked_titles: bool = False, prefer_exact_mentions: bool = False
+    ) -> None:
         self._tokenizer = tokenizer
         self._linked_titles = linked_titles
+        self.prefer_exact_mentions = prefer_exact_mentions
         self._bm25 = None
         self._documents: list[dict[str, Any]] = []
         self._tokenized_corpus: list[list[str]] = []
@@ -145,6 +151,8 @@ class BM25Index:
                 scores[i] = scores.get(i, 0.0) + weight
         # Sigmoid saturates at 1.0 for long queries. Normalize only after ranking.
         candidate_k = max(top_k, 10) if self._linked_titles and top_k > 3 else top_k
+        if self.prefer_exact_mentions and top_k > 3:
+            candidate_k = max(candidate_k, 32)
         ranked = nsmallest(candidate_k, scores, key=lambda i: (-scores[i], self._documents[i]["id"]))
         hits = [
             {
@@ -157,6 +165,8 @@ class BM25Index:
         ]
         if self._linked_titles and top_k > 3:
             hits = prioritize_linked_titles(hits[:10]) + hits[10:]
+        if self.prefer_exact_mentions and top_k > 3:
+            hits = prioritize_unique_mention(query, hits)
         return hits[:top_k]
 
     @staticmethod

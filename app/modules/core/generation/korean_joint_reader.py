@@ -9,6 +9,7 @@ from typing import Any
 
 from ....lib.evidence_sentences import evidence_terms, sentence_window
 from .grounded_span import answer_offset
+from .korean_calendar_evidence import calendar_context, more_precise_date, remaining_conditions
 from .korean_corroborated_evidence import _verified, select_supported_extent
 from .korean_evidence_safety import _inside_identifier, safe_extent, safe_mention
 from .korean_literal_choice import (
@@ -24,6 +25,7 @@ from .korean_literal_choice import (
     supported_focus,
     whole_offsets,
 )
+from .korean_mention_coverage import adjacent_attribution
 from .korean_mention_coverage import select as select_mention
 from .korean_question_constraints import (
     incompatible,
@@ -88,6 +90,8 @@ def rerank(question: str, readings: list[Reading]) -> list[Reading]:
             and relation_supported(question, item.span.quote, item.span.answer)
         ):
             penalty -= 6
+        if more_precise_date(question, item, readings):
+            penalty -= 4
         answer = item.span.answer
         if (
             answer in question
@@ -435,8 +439,15 @@ def _best_mention(question: str, item: Reading, chosen: Row) -> Row:
     def terms(text: str) -> list[str]:
         return [t for t in evidence_terms(text) if len(t) >= 2 and t not in _FILLER]
 
-    moved = select_mention(question, item.document, chosen, terms)
-    return safe_mention(item.document, chosen, moved)
+    moved = safe_mention(
+        item.document, chosen, select_mention(question, item.document, chosen, terms)
+    )
+    if item.support <= 1:
+        return moved
+    # A single sentence with more matching words may be about the wrong
+    # event. Recheck its attribution even if the lexical pass moved it.
+    linked = adjacent_attribution(question, item.document, moved)
+    return safe_mention(item.document, moved, linked)
 
 
 _FILLER = frozenset("있는 되는 하는 하게 있게 어떤 것은 언제 누구 얼마 어디에서 무엇 시기".split())
@@ -561,6 +572,27 @@ def _complete_list(question: str, top: Reading, item: Reading, answer: Row) -> t
     return top, {**vars(top.span), "answer": body[top.span.start : end], "end": end}
 
 
+def _explicit_superlative(question: str, item: Reading) -> bool:
+    """A labelled entry can state the answer directly in its description."""
+    span = item.span
+    if item.support <= 2 or span.score <= 12 or len(span.answer) < 2:
+        return False
+    if span.start != span.quote_start or not re.match(
+        r"(?:\s*\([^)]{1,32}\))?\s+[-–—:]\s+", span.quote[len(span.answer) :]
+    ):
+        return False
+    relation = re.search(
+        r"(\w{2,}에서\s+가장\s+[가-힣]{2,}\s+[가-힣]{2,}?)(?:은|는|이|가)\s*(?:무엇|어디|누구|[?？])",
+        question,
+    )
+    return bool(
+        relation
+        and relation[1] in span.quote
+        and span.answer not in question
+        and not re.search(r"아니|않|없|아닌|과거|예전", span.quote)
+    )
+
+
 def resolve(
     question: str, readings: list[Reading], refs: dict[str, Sentence], raw: str
 ) -> Row | None:
@@ -569,7 +601,7 @@ def resolve(
         if (
             not supported_focus(question, item)
             or item.span.score <= 4
-            or _COMPARISON.search(question)
+            or (_COMPARISON.search(question) and not _explicit_superlative(question, item))
             or missing_subject(question, item.document["title"], item.document["content"])
         ):
             return None
@@ -610,6 +642,7 @@ def _finalize(question: str, item: Reading, chosen: Row) -> Row | None:
     doc = item.document
     chosen = _complete_attribution(item, chosen)
     selected = _best_mention(question, item, focus(question, item, chosen))
+    selected = calendar_context(question, item, selected)
     if _inside_identifier(doc["content"], selected["start"], selected["end"]):
         raise ValueError("The selected answer splits an identifier or number")
     quote = selected["quote"]
@@ -618,7 +651,7 @@ def _finalize(question: str, item: Reading, chosen: Row) -> Row | None:
         return None
     if parent_of_different_person(question, doc["title"], doc["content"], quote):
         return None
-    if incompatible(question, quote, doc["title"], doc["content"]):
+    if incompatible(remaining_conditions(question, selected), quote, doc["title"], doc["content"]):
         return None
     return selected
 

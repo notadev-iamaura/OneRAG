@@ -181,3 +181,40 @@ def test_linked_titles_require_a_full_word_and_preserve_leading_hits():
     order = [d["id"] for d in prioritize_linked_titles(hits)]
     assert order[:3] == titles[:3]
     assert order.index("Harbor") < order.index("Fifth") < order.index("Port")
+
+
+def test_exact_compounds_can_recover_one_slot_only_when_explicitly_enabled():
+    from app.modules.core.retrieval.bm25_engine.index import BM25Index
+    from app.modules.core.retrieval.bm25_engine.tokenizer import WhitespaceTokenizer
+
+    rows = [{"id": str(i), "content": "상담 상담 상담"} for i in range(8)]
+    rows.append(
+        {"id": "rare", "content": "상담 신청은 푸른서점 창구에서 한가람 씨가 직접 도와드린다."}
+    )
+    query = "한가람씨가 푸른서점에서 상담"
+    index = BM25Index(WhitespaceTokenizer(), linked_titles=True)
+    index.build(rows)
+    initial = index.search(query, 8)
+    assert "rare" not in {d["id"] for d in initial}
+    index.prefer_exact_mentions = True
+    changed = index.search(query, 8)
+    assert changed[:3] == initial[:3] == index.search(query, 3)
+    assert changed[3]["id"] == "rare"
+    assert changed[4:] == initial[3:7]
+    assert len({item["id"] for item in changed}) == 8
+
+
+@pytest.mark.parametrize(
+    "extra, query",
+    [
+        (["한가람", "다른 문서"], "한가람씨가 상담한 곳은"),
+        (["푸른서점 한가람", "새벽서점 한새벽"], "푸른서점 한가람과 새벽서점 한새벽의 관계"),
+        (["푸른서점 한가람", "푸른서점 한가람"], "한가람씨가 푸른서점에서 일하나요"),
+        (["푸른서점", "다른 문서"], "푸른서점과 른서점"),
+    ],
+)
+def test_ambiguous_or_single_short_mentions_leave_bm25_order_intact(extra, query):
+    from app.modules.core.retrieval.bm25_engine.linked_titles import prioritize_unique_mention
+
+    rows = [{"content": c} for c in ["가", "나", "다", "라", *extra]]
+    assert prioritize_unique_mention(query, rows) == rows

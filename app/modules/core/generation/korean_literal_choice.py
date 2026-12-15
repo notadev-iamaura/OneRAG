@@ -22,7 +22,7 @@ _TIME_WORD = re.compile(r"\d|시대|세기|올해|지난|당시|이전|이후|�
 _NUMBER = re.compile(r"\d|[한두세네]\s*(?:개|명|종|대)|천|억|만")
 _UNFINISHED = re.compile(r"(?:[가-힣](?:하는|되었던|하고|위해|라는|의|에서|적인))$")
 _NEEDS_REVIEW = re.compile(
-    r"초대|아버지|어머니|부모|부친|모친|현재|지금|이전|이후|직전|직후|않[은았]|없[는었]|가장|처음|최[근초고저대소]|마지막|번째|여러|보다|차이|차례|다음|"
+    r"제일|공식|초대|아버지|어머니|부모|부친|모친|현재|지금|이전|이후|직전|직후|않[은았]|없[는었]|가장|처음|최[근초고저대소]|마지막|번째|여러|보다|차이|차례|다음|"
     r"이유|원인|어떻게|왜\s|어떠한|뜻은|의미|후임|전임|비교|중에서"
 )
 _SIMPLE = re.compile(r"[가-힣A-Za-z0-9]+(?:[.,]\d+)*%?(?:\s+[가-힣A-Za-z0-9]+){0,3}")
@@ -258,6 +258,8 @@ _EXPLAIN = re.compile(r"이유|까닭|왜\s|어떻게|무슨\s*뜻|어떤\s*의�
 _LOCATION = re.compile(r"어디|어딨|위치|소재지|어느\s*(?:나라|지역|도시)")
 
 
+_MAX_DURATION = re.compile(r"최대\s*(?:얼마\s*동안|몇\s*(?:년|개월|일|시간))")
+_DURATION = re.compile(r"\d+\s*(?:년|개월|일|시간)")
 _TIME_PREFIX = re.compile(r"(?:현행|현재|지난|오는)\s+")
 _ROLE_PREFIX = re.compile(
     r"(?:\w+\s+){0,2}(?:\w+장|\w*(?:위원|대표|이사|교수|감독|명인|선수|작가|기자|배우|감독관))\s+"
@@ -285,6 +287,14 @@ def quantitative_focus(question: str, item: Reading, chosen: Row) -> Row | None:
     text = item.document["content"]
     after = text[start : chosen["quote_end"]]
     bounded = _BOUNDED.fullmatch(answer) or _BOUNDED.match(after)
+    if (
+        bounded
+        and _MAX_DURATION.search(question)
+        and _DURATION.fullmatch(answer)
+        and bounded[1].endswith("이하")
+        and item.span.answer == answer
+    ):
+        return chosen
     if bounded and (
         answer == bounded[0]
         or (
@@ -336,7 +346,16 @@ def _corroborated_subphrase(question: str, item: Reading, generated: Row) -> Row
         return {**generated, "answer": span.answer, "end": span.end}
     if span.score <= 4:
         return None
-    if not left and re.search(r"무엇에\s*의해|무엇으로\s*인해", question):
+    if (
+        left.strip() in {"국영", "민영", "공립", "사립", "국립", "시립"}
+        and left.strip() in question
+        and (not right or re.fullmatch(r"\([^()]{1,40}\)", right))
+        and re.search(r"이름|명칭|어디|무엇|어느", question)
+    ):
+        keep = left.endswith(" ") and len(span.answer) >= 3
+    elif not left and right == "들" and _PERSON.search(question) and len(span.answer) >= 2:
+        keep = bool(re.match(r"[이은의을과]|[,. ]|$", body[generated["end"] :]))
+    elif not left and re.search(r"무엇에\s*의해|무엇으로\s*인해", question):
         keep = bool(re.match(r"(?:에|으로|로)\s+", right)) and len(span.answer) >= 2
     elif (
         not right
@@ -348,11 +367,7 @@ def _corroborated_subphrase(question: str, item: Reading, generated: Row) -> Row
         )
     ):
         keep = bool(re.fullmatch(r"\d+(?:[.,]\d+)*\s*" + re.escape(unit[1]), span.answer, re.I))
-    elif (
-        not left
-        and re.search(r"최대\s*(?:얼마\s*동안|몇\s*(?:년|개월|일|시간))", question)
-        and re.fullmatch(r"\d+\s*(?:년|개월|일|시간)", span.answer)
-    ):
+    elif not left and _MAX_DURATION.search(question) and _DURATION.fullmatch(span.answer):
         # The question already specifies an upper bound. Retain it in the quote.
         keep = bool(re.fullmatch(r"\s*이하(?:의\s+[가-힣]+)?", right))
     elif _PERSON.search(question) and not re.search(r"소속|직책|직함|직위|직급|몇\s*년", question):

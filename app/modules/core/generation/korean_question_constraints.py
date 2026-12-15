@@ -39,6 +39,18 @@ def numbered_office(question: str, quote: str) -> bool | None:
 def incompatible(question: str, quote: str, title: str, body: str) -> bool:
     if numbered_office(question, quote) is False:
         return True
+    if re.search(r"공식\s*(?:종교|언어|명칭|입장|발표|기록)", question) and not re.search(
+        r"공식|국교|공용어|법정|정식", quote
+    ):
+        return True
+    definition = re.match(r"^\s*([가-힣]{2,12}?)(?:이란|란)\s*무엇", question)
+    if (
+        definition
+        and title.startswith(definition[1] + " ")
+        and title in quote
+        and definition[1] not in body.replace(title, "")
+    ):
+        return True
     hours = {str(_NUMBERS.get(t, t)) for t in _HOURS.findall(question)}
     if hours and not hours.issubset(str(_NUMBERS.get(t, t)) for t in _HOURS.findall(quote)):
         return True
@@ -102,6 +114,16 @@ def parent_of_different_person(question: str, title: str, body: str, quote: str)
 def relation_supported(question: str, quote: str, answer: str) -> bool:
     """Prefer statements of birth or foundation to nationality or a later office holder."""
     if numbered_office(question, quote):
+        return True
+    # A bare field such as "father" does not identify whose relation is being asked about.
+    label, mark, value = quote.replace("：", ":").partition(":")
+    if (
+        mark
+        and len(label.split()) >= 2
+        and len(label) <= 45
+        and value.strip().startswith(answer)
+        and question.replace("의 ", " ").startswith(label.strip())
+    ):
         return True
     if not re.search(r"[가-힣A-Za-z]", answer):
         return False

@@ -137,3 +137,88 @@ def test_no_cross_sentence_or_cross_line_extension_for_an_unfinished_parenthesis
     item = document(text, "소망")
     row = extract("재단의 이름은 무엇인가?", item, "소망")
     assert row["quote"] == text.splitlines()[0]
+
+
+def test_ask_for_the_entity_uses_the_verified_noun_in_the_same_mention():
+    group = document("참여자는 저자들이었다.", "저자")
+    assert extract("참여한 사람들은 누구인가?", group, "저자들")["answer"] == "저자"
+    school = document("설립된 기관은 공립 새빛학교(옛 달빛학교)다.", "새빛학교")
+    assert (
+        extract("이 공립 기관의 명칭은?", school, "공립 새빛학교(옛 달빛학교)")["answer"]
+        == "새빛학교"
+    )
+    duration = document("저장 기간은 4년 이하의 기간으로 한정한다.", "4년")
+    assert extract("최대 몇 년인가?", duration, "4년 이하의 기간")["answer"] == "4년"
+
+
+def test_explicit_roles_and_qualifiers_must_refer_to_the_subject():
+    a = document("해안시 시장 (무소속)", "무소속", "시장")
+    b = document("해안시 시장: 김바다.", "김바다", "시장", "S2")
+    assert rerank("해안시의 시장은 누구인가?", [a, b]) == [b]
+    q = "보람시의 공식 언어는 무엇인가?"
+    assert extract(q, document("행사에서 프랑스어를 썼다.", "프랑스어"), "프랑스어") is None
+    assert extract(q, document("공용어는 한국어다.", "한국어"), "한국어")["answer"] == "한국어"
+    similar = document("바람 동굴은 관광지다.", "바람 동굴", "바람 동굴")
+    assert extract("바람이란 무엇인가?", similar, "바람 동굴") is None
+
+
+@pytest.mark.asyncio
+async def test_short_description_only_overrides_refusal_for_the_same_explicit_comparison():
+    a = document("새빛관 (개관 1984년) - 해안시에서 가장 오래된 공연장", "새빛관")
+    strong = replace(a, span=replace(a.span, score=19))
+    m = AsyncMock()
+    m.generate_text.return_value = "NONE"
+    result = await read(m, "해안시에서 가장 오래된 공연장은 어디인가?", [strong])
+    assert result["answer"] == "새빛관"
+    assert await read(m, "해안시에서 가장 오래된 도서관은 어디인가?", [strong]) is None
+    weak = replace(a, alternatives=(replace(a.span, score=1),))
+    await read(m, "해안시에서 제일 큰 공연장은 어디인가?", [weak])
+    assert m.generate_text.await_count == 3
+
+
+def test_adjacent_named_visitor_is_included_in_the_quote_for_a_repeated_day():
+    text = "지난 12일 아침 미술관 입구. 새 전시가 시작됐다. 이가람 씨는 오전에 왔다. 미술관 순위는 12일 기준이다."
+    q = "이가람씨가 미술관에 간 날짜는?"
+    item = document(text, "12일")
+    # Initially point the independent reader and the model at the reporting cut-off.
+    a = text.rindex("12일")
+    item = replace(item, span=_cited_span(text, 0, "S1", a, a + 3, 15))
+    result = resolve(q, [item], prompt(q, [item])[1], "[4] 12일")
+    assert result["start"] == text.index("12일")
+    assert result["quote"] == text[: text.index(" 미술관 순위")]
+    assert "이가람 씨" in result["quote"]
+
+
+@pytest.mark.parametrize(
+    "event", ["다음 날 이가람 씨가 왔다.", "13일 이가람 씨가 왔다.", "김여름 씨가 왔다."]
+)
+def test_repeated_date_cannot_cross_an_event_or_change_the_named_person(event):
+    text = f"미술관 앞 12일. {event} 미술관 순위는 12일 기준이다."
+    q = "이가람 씨가 미술관에 간 날짜는?"
+    item = document(text, "12일")
+    a = text.rindex("12일")
+    item = replace(item, span=_cited_span(text, 0, "S1", a, a + 3, 15))
+    result = resolve(q, [item], prompt(q, [item])[1], "[3] 12일")
+    assert result["start"] == a
+
+
+@pytest.mark.parametrize(
+    "role, use_second", [("김 대표", True), ("최 대표", False), ("김 이사", False)]
+)
+def test_speaker_requires_the_same_name_role_and_specific_statement(role, use_second):
+    body = f"김가온 이사가 보도했다. 김가온 대표는 행사를 열었다. {role}는 청년일자리 확대방안을 제안했다."
+    q = "청년일자리 확대방안을 제안한 사람은 누구인가?"
+    item = document(body, "김가온")
+    result = resolve(q, [item], prompt(q, [item])[1], "[1] 김가온")
+    assert result["start"] == (body.rindex("김가온") if use_second else 0)
+    assert ("청년일자리" in result["quote"]) == use_second
+
+
+def test_lexical_reranking_cannot_move_a_date_to_someone_elses_event():
+    q = "이가람씨가 미술관에 간 날짜는?"
+    text = "12일 아침 미술관 앞. 이가람 씨가 새 전시에 왔다. 다른 사람이 미술관에 간 날짜는 12일이었다."
+    item = document(text, "12일")
+    row = resolve(q, [item], prompt(q, [item])[1], "[1] 12일")
+    assert row["start"] == 0
+    assert "이가람 씨" in row["quote"]
+    assert "다른 사람" not in row["quote"]

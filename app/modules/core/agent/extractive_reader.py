@@ -300,12 +300,13 @@ async def extract_from_sources(profile: ExtractiveReaderConfig, model: Any, ques
     if not documents:
         return None
     if profile.evidence_policy == "joint_korean_span":
+        from ..generation.korean_calendar_evidence import remaining_conditions
         from ..generation.korean_joint_reader import read
 
         _require_local_client(model)
         readings = await asyncio.to_thread(_joint_readings, profile, question, documents)
         result = await read(model, question, readings)
-        if result is not None and _quantity_conflict(question, result["quote"]):
+        if result is not None and _quantity_conflict(remaining_conditions(question, result), result["quote"]):
             return None
     elif profile.evidence_policy == "checked_korean_span":
         result = await asyncio.to_thread(_checked_korean_span, profile, question, documents)
