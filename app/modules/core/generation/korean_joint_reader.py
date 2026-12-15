@@ -732,13 +732,22 @@ def _explicit_superlative(question: str, item: Reading) -> bool:
     )
 
 
+def _remaining_share(question: str) -> bool:
+    """Require direct evidence for the share attributed to a particular subgroup."""
+    return bool(
+        re.search(r"비중|비율|퍼센트|%", question)
+        and re.search(r"나머지|제외|뺀|이외|빼고|기타|그 외|외의", question)
+    )
+
+
 def resolve(
     question: str, readings: list[Reading], refs: dict[str, Sentence], raw: str
 ) -> Row | None:
     if raw.strip() == "NONE":
         item = readings[0]
         if (
-            not supported_focus(question, item)
+            _remaining_share(question)
+            or not supported_focus(question, item)
             or item.span.score <= 4
             or (_COMPARISON.search(question) and not _explicit_superlative(question, item))
             or missing_subject(question, item.document["title"], item.document["content"])
@@ -936,9 +945,12 @@ async def _ask(
         if literal != f"[{marker}] {text}":
             raise ValueError("Ambiguous comparison source")
         return literal, refs
+    instructions = INSTRUCTIONS
+    if _remaining_share(question):
+        instructions += "\n비율을 묻는 질문에서는 계산하지 않는다. 본문에 적힌 집단과 시점이 모두 맞는 비율만 원문 그대로 인용한다. 다른 집단의 수치를 100%에서 빼거나 합쳐서 답하면 안 된다. 해당 집단의 비율이 직접 나오지 않으면 NONE만 출력한다."
     raw = await model.generate_text(
         prompt=payload,
-        system_prompt=INSTRUCTIONS,
+        system_prompt=instructions,
         max_tokens=65,
         temperature=0,
         require_complete=True,
@@ -969,7 +981,7 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
     if heading := named_heading(question, first):
         return _finalize(question, first, heading)
     agreed = agreed_source(question, readings)
-    if confident(question, first, tuple(readings[1:])):
+    if not _remaining_share(question) and confident(question, first, tuple(readings[1:])):
         if agreed:
             return _finalize(question, agreed, vars(agreed.span))
         return _finalize(question, first, corroborated_entity(first, readings[1:]))

@@ -28,6 +28,68 @@ def _reversed_rename(question: str, quote: str) -> bool:
     return seen == {(new, old)} and new != old
 
 
+def _different_event(
+    question: str, answer: str, before: str, after: str, quote: str, title: str
+) -> bool:
+    if re.search(r"각각|비교|차이|이전에는|처음에는|어머니의|아버지의", question):
+        return False
+    if (
+        re.search(
+            r"의\s*(?:아들|딸|자녀|장남|장녀)(?:은|는|이|가|의 이름은)\s*(?:누구|무엇|[?？])",
+            question,
+        )
+        and re.search(r"(?:아버지|어머니|부친|모친)(?:인|은|는)?\s+$", before)
+        and not re.search(r"(?:아들|딸|자녀|장남|장녀)(?:인|이[다며]|로)", after[:24])
+    ):
+        return True
+
+    if (
+        re.search(r"실질적|실제로", question)
+        and re.search(r"운행|영업|운영|가동|서비스", question)
+        and re.search(r"형식상|서류상|명목상|법인\s*등기", quote)
+        and not re.search(r"개통|개시|개업|개장|운행|운영|영업|가동|서비스", quote)
+    ):
+        return True
+
+    if (
+        re.search(r"(?:본관|관향)(?:은|이|의 위치는)\s*(?:어디|무엇|[?？])", question)
+        and not re.search(r"본관|관향|본향|본적으로", quote)
+        and re.match(r"(?:에|으로|로)\s*(?:정착|이주|옮겨|망명)", after)
+    ):
+        return True
+
+    # A bare list of causes needs a matching topic in the heading or sentence.
+    subject = re.fullmatch(
+        r"([가-힣]{2,12})의\s+(?:주된|주요|일반적인)\s+원인(?:은|이)\s*(?:무엇|뭐)(?:인가요?|입니까)?[?？]?",
+        question.strip(),
+    )
+    if (
+        subject
+        and subject[1] not in title
+        and subject[1] not in quote
+        and re.match(r"^\s*(?:일반적인|흔한|주요|주된)\s*원인", quote)
+    ):
+        return True
+    # A new incumbent's election does not date the predecessor's accession.
+    if (
+        re.search(r"(?:대통령|총리|회장|시장|감독)(?:이|가)\s*(?:되었|된|됐)", question)
+        and not re.search(r"후임|후계자|전임", question)
+        and (subject := re.match(r"^\s*([가-힣]{2,16})[은는이가]\s", question))
+        and not re.search(
+            re.escape(subject[1])
+            + r"(?:은|는|이|가)\s*(?:\d{1,3}%\s*득표로\s*)?(?:취임|당선|선출)",
+            after.split(".", 1)[0][:100],
+        )
+        and re.fullmatch(r"\d{4}년(?:\s*\d{1,2}월(?:\s*\d{1,2}일)?)?", answer)
+        and re.match(
+            r"[^.!?\n]{0,48}(?:그의|자신의)\s*(?:후임|후계자)[^.!?\n]{1,56}(?:취임|당선|선출)",
+            after,
+        )
+    ):
+        return True
+    return False
+
+
 def unsupported_scope(question: str, answer: str, quote: str, start: int, title: str) -> bool:
     """Check whether the selected mention covers the requested population and relation."""
     area = _AREA.search(question)
@@ -47,6 +109,10 @@ def unsupported_scope(question: str, answer: str, quote: str, start: int, title:
         and organization[1] not in title
         and organization[1] not in quote
         and re.match(r"[가-힣]{1,12}" + organization[2], quote[start + len(answer) :])
+    ):
+        return True
+    if _different_event(
+        question, answer, quote[:start], quote[start + len(answer) :], quote, title
     ):
         return True
     if _reversed_rename(question, quote):

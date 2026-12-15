@@ -11,11 +11,16 @@ from app.modules.core.generation.korean_joint_reader import (
     _ask,
     _comparison_sentence,
     prompt,
+    read,
     rerank,
     resolve,
 )
 from app.modules.core.generation.korean_question_constraints import relation_supported
-from app.modules.core.generation.korean_source_focus import named_birth_record
+from app.modules.core.generation.korean_source_focus import (
+    agreed_source,
+    named_birth_record,
+    statement_scope,
+)
 from app.modules.core.generation.korean_span_reader import _cited_span
 
 
@@ -233,3 +238,172 @@ def test_comparison_cannot_reuse_a_partial_or_ambiguous_statement():
         "콩물과 달리 두유는 첨가물이 있다는 말은 오해다.",
     ):
         assert find(question, sample(bad, "첨가물")) is None
+
+
+@pytest.mark.parametrize(
+    ("question", "quote", "word", "opposite"),
+    [
+        (
+            "서진의 딸은 누구인가요?",
+            "어머니 이지안은 시인이다.",
+            "이지안",
+            "서진의 어머니는 누구인가요?",
+        ),
+        (
+            "새벽별이 실제로 운행을 시작한 것은 언제인가요?",
+            "형식상 설립된 해는 1995년이었다.",
+            "1995년",
+            "새벽별의 법인 설립은 언제인가요?",
+        ),
+        (
+            "해솔씨의 관향은 어디인가요?",
+            "설화에 따르면 이들은 산솔에 정착했다.",
+            "산솔",
+            "이들은 어디에 정착했나요?",
+        ),
+        (
+            "봄바람의 주된 원인은 무엇인가?",
+            "일반적인 원인으로는 기압차가 있다.",
+            "기압차",
+            "새벽별의 주된 원인은 무엇인가?",
+        ),
+        (
+            "새별은 언제 시장이 되었나?",
+            "2003년 그의 후계자인 가온이 당선되었다.",
+            "2003년",
+            "가온이 시장이 된 때는 언제인가?",
+        ),
+    ],
+)
+def test_family_and_event_mismatches_do_not_prove_a_different_relation(
+    question, quote, word, opposite
+):
+    args = word, quote, quote.index(word), "새벽별"
+    assert unsupported_scope(question, *args)
+    assert not unsupported_scope(opposite, *args)
+    assert literal(question, sample(quote, word), word) is None
+
+
+def test_purpose_phrase_keeps_the_action():
+    part = "소음 피해를 줄이고자"
+    line = part + " 하였다"
+    item = sample(line + ".", line, part)
+    assert literal("방음의 목적은?", item, line)["answer"] == part
+    assert literal("문장을 인용하라", item, line)["answer"] == line
+    assert literal("방음의 목적은?", replace(item, alternatives=()), line)["answer"] == line
+
+
+def test_winning_team_cannot_be_replaced_by_its_leader():
+    q = "대회의 우승팀은?"
+    word = "솔빛 주도"
+    team = "강물 연합팀"
+    whole = word + "의 " + team
+    body = whole + "이 우승했다."
+    item = sample(body, "솔빛", whole, word)
+    row = statement_scope(q, item, vars(item.alternatives[1]))
+    assert row["answer"] == body[row["start"] : row["end"]] == team
+    assert row["quote"] == body
+    for other in ("누가 주도한 우승팀인가?", "우승팀을 이끈 나라는?"):
+        assert statement_scope(other, item, vars(item.alternatives[1]))["answer"] == word
+    denied = sample(whole + "이 우승했다는 말은 오보다.", word, whole)
+    assert statement_scope(q, denied, vars(denied.span))["answer"] == word
+
+
+def test_degree_names_include_the_school_only_for_reported_graduation():
+    q = "해솔이 나온 대학교는 어디인가?"
+    name = "은하 대학교"
+    school = name + " 예술대학"
+    body = f"그는 {school}(College of Arts)을 졸업했다."
+    entry = sample(body, name, school)
+    row = literal(q, entry, name)
+    assert row["answer"] == body[row["start"] : row["end"]] == school
+    for line in (f"{school}에 입학했다.", f"{school}을 졸업하지 못했다."):
+        assert literal(q, sample(line, name, school), name)["answer"] == name
+    assert literal(q, replace(entry, alternatives=()), name)["answer"] == name
+
+
+def test_endpoint_tie_breaker_requires_two_sources_and_a_confirmed_interval():
+    q = "새벽별 축제는 언제 종료되었나요?"
+    end = "1975년"
+    period = "1960년부터 1975년"
+    last = sample("새벽별의 마지막 행사는 1975년 열렸다.", end)
+    record = sample("축제는 " + period + "까지 개최되었다.", end, period, key="b", score=10)
+    assert agreed_source(q, [last, record]) is record
+    assert agreed_source(q, [last, replace(record, alternatives=())]) is None
+    assert agreed_source("새벽별 축제는 언제 시작되었나?", [last, record]) is None
+    assert agreed_source(q, [last, replace(record, support=0)]) is None
+
+
+@pytest.mark.asyncio
+async def test_remaining_share_needs_a_literal_and_cannot_override_a_refusal():
+    q = "선두 거래처를 제외한 나머지 거래처의 비중은 몇 퍼센트인가?"
+    body = "선두 거래처의 비중은 51%로 줄었고 기타 매출은 23%에서 31%로 올랐다."
+    item = sample(body, "51%", "31%")
+    model = AsyncMock()
+    model.generate_text.return_value = "NONE"
+    assert await read(model, q, [item]) is None
+    assert "계산하지" in model.generate_text.call_args.kwargs["system_prompt"]
+    model.generate_text.return_value = "49%"
+    with pytest.raises(ValueError, match="absent"):
+        await read(model, q, [item])
+    model.generate_text.return_value = "23%"
+    direct = sample("선두 거래처를 제외한 나머지 거래처의 비중은 23%다.", "23%")
+    assert (await read(model, q, [direct]))["answer"] == "23%"
+    await _ask(model, "대표 매출처 비율은?", [direct])
+    assert "계산하지" not in model.generate_text.call_args.kwargs["system_prompt"]
+
+
+def test_count_changes_groups_only_for_explicit_asymmetry_in_one_quote():
+    q = "왼쪽과 오른쪽 중 한쪽만 조명을 켠 사람의 수는?"
+    text = "양쪽 조명을 켠 사람은 72명, 한쪽 조명을 켠 사람은 28명이었다."
+    item = sample(text, "72명", "28명")
+    row = statement_scope(q, item, vars(item.span))
+    assert row["answer"] == text[row["start"] : row["end"]] == "28명"
+    assert row["quote"] == text
+    for other in (
+        "양쪽 조명을 켠 사람의 수는?",
+        "한쪽만 켠 사람을 제외한 인원은?",
+        "조명을 켠 사람의 수는?",
+    ):
+        assert statement_scope(other, item, vars(item.span))["answer"] == "72명"
+    for changed in (
+        replace(item, alternatives=()),
+        replace(item, support=-1),
+        sample(text.replace("한쪽 조명", "한쪽 경광등"), "72명", "28명"),
+    ):
+        assert statement_scope(q, changed, vars(changed.span))["answer"] == "72명"
+
+
+def test_repeated_count_noun_retains_the_confirmed_numeral_and_unit_at_the_same_position():
+    q = "새로 개설한 강좌는 몇 개인가요?"
+    text = "기존 17개 강좌와 신규 9개 강좌가 있다."
+    item = sample(text, "17개", "9개", "9개 강좌")
+    full = vars(item.alternatives[1])
+    row = statement_scope(q, item, full)
+    assert row["answer"] == text[row["start"] : row["end"]] == "9개"
+    assert statement_scope("새로 개설한 강좌의 이름은?", item, full) == full
+    assert statement_scope(q, replace(item, alternatives=()), full) == full
+
+
+def test_introduction_requires_two_agreeing_mentions_and_keeps_the_quoted_name():
+    body = "인근 농장을 돌보는 ‘나루’ 할머니의 이야기다. 나루 할머니는 매일 외출한다."
+    q = "인근 농장을 돌보는 사람은?"
+    entry = sample(body, "나루", "‘나루’ 할머니", "나루 할머니")
+    later = vars(entry.alternatives[-1])
+    row = statement_scope(q, entry, later)
+    assert row["answer"] == "나루" and row["start"] == body.index("나루")
+    assert body[row["quote_start"] : row["quote_end"]] == row["quote"]
+    for partial in (
+        replace(entry, alternatives=entry.alternatives[1:]),
+        replace(entry, alternatives=entry.alternatives[:1]),
+        replace(entry, support=-1),
+    ):
+        assert statement_scope(q, partial, later) == later
+    assert statement_scope("나루의 할머니 이름은?", entry, later) == later
+
+
+def test_predecessor_mentioned_again_after_a_successors_election():
+    quote = "2012년 그의 후계자인 가온이 시장으로 선출되었다. 새별은 정계를 떠났다."
+    assert unsupported_scope("새별은 언제 시장이 되었는가?", "2012년", quote, 0, "새별")
+    quote = "2012년 그의 후계자로 가온이 당선되었다."
+    assert not unsupported_scope("가온은 언제 시장이 되었는가?", "2012년", quote, 0, "가온")

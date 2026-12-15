@@ -82,6 +82,30 @@ def direct_definition(question: str, item: Reading) -> Row | None:
     return {**vars(span), "quote_start": 0, "quote": body[: span.quote_end]}
 
 
+def _explicit_end(question: str, item: Reading) -> bool:
+    """The second year of an explicit interval can support an end date."""
+    span = item.span
+    return bool(
+        item.document["title"]
+        and item.document["title"] in question
+        and re.fullmatch(r"(?:기원[전후]\s*)?\d{2,4}년", span.answer)
+        and re.search(r"종료|끝나|끝났|언제까지", question)
+        and not re.search(r"시작|개시|기간|부터", question)
+        and span.score > 8
+        and span.quote.count(span.answer) == 1
+        and re.search(
+            r"(?:기원[전후]\s*)?\d{2,4}년부터\s*"
+            + re.escape(span.answer)
+            + r"[^.!?。\n]{0,55}까지",
+            span.quote,
+        )
+        and any(
+            s.start < span.start and s.end == span.end and s.score > 4 and "부터" in s.answer
+            for s in item.alternatives
+        )
+    )
+
+
 def repeat_priority(question: str, item: Reading) -> int:
     """Prefer a direct designation or a single time over incidental mentions of the same value."""
     span = item.span
@@ -104,6 +128,8 @@ def repeat_priority(question: str, item: Reading) -> int:
             return 1
     if title not in question:
         return 0
+    if _explicit_end(question, item):
+        return 1
     if re.fullmatch(r"제\s*\d+호", answer) and re.search(r"몇\s*호", question):
         label = quote.partition(answer)[0].strip()
         if (
@@ -353,6 +379,155 @@ def _business_address(question: str, item: Reading, selected: Row) -> Row | None
     return None
 
 
+def _verified_count(question: str, item: Reading, row: Row) -> Row | None:
+    """Keep the number and unit together when a repeated noun names the measured thing."""
+    a, b = row["start"], row["end"]
+    answer = row["answer"]
+    if item.support <= 0 or re.search(
+        r"각각|합계|더하|단위별|차이|전후|몇\s*(?:배|%|퍼센트)", question
+    ):
+        return None
+    candidates = (item.span, *item.alternatives)
+    count = re.fullmatch(r"(\d[\d,]*(개|명|곳|건|종|대))\s+([가-힣]{2,14})", answer)
+    if (
+        count
+        and re.search(re.escape(count[3]) + r"(?:은|는|가|이)\s*몇\s*" + count[2], question)
+        and any(s.start == a and s.end == a + count.end(1) and s.score > 4 for s in candidates)
+    ):
+        return {**row, "answer": count[1], "end": a + count.end(1)}
+    # A quoted table may distinguish one side from both sides of the very
+    # same comparison. The question must state the asymmetry explicitly.
+    if (
+        not re.search(r"없는\s*쪽과\s*있는\s*쪽|있는\s*쪽과\s*없는\s*쪽|한쪽에만|한쪽만", question)
+        or not re.search(r"몇\s*명|사람의\s*수|인원|수는", question)
+        or re.search(r"양쪽|두\s*쪽|모두|제외|아닌", question)
+        or item.support < 2
+        or item.span.answer != answer
+        or item.span.start != a
+    ):
+        return None
+    pair = re.search(
+        r"양쪽\s+([가-힣 ]{2,30}?(?:경우|사람|인원))(?:는|은)\s*([\d,]+명),\s*한쪽\s+\1(?:는|은)\s*([\d,]+명)",
+        row["quote"],
+    )
+    if (
+        pair
+        and row["quote_start"] + pair.start(2) == a
+        and row["quote_start"] + pair.end(2) == b
+        and row["quote"].count("한쪽") == 1
+        and not re.search(r"정정|철회|오보|아닌", row["quote"])
+    ):
+        left, right = row["quote_start"] + pair.start(3), row["quote_start"] + pair.end(3)
+        if any(s.start == left and s.end == right and s.score > 8 for s in item.alternatives):
+            return {**row, "answer": pair[3], "start": left, "end": right}
+    return None
+
+
+def _quoted_person(question: str, item: Reading, row: Row) -> Row | None:
+    """Follow a high-confidence introduction when a later mention adds an honorific."""
+    span = item.span
+    name, body = span.answer, item.document["content"]
+    if (
+        item.support < 2
+        or span.score < 12
+        or not re.fullmatch(r"[가-힣]{2,12}", name)
+        or not re.search(r"사람은|인물은|누구|이름은", question)
+        or re.search(r"관계|호칭|할아버지|할머니|아버지|어머니|부인|별명|예명|가명", question)
+        or span.start <= 0
+        or span.end >= row["start"]
+        or body.count(row["answer"]) != 1
+        or re.search(r"\d|이전|이후|전임|후임|다른|각각|모두", question)
+        or _NEGATED.search(span.quote + row["quote"])
+    ):
+        return None
+    honorific = re.fullmatch(re.escape(name) + r"\s+(씨|님|할아버지|할머니)", row["answer"])
+    if not honorific or (body[span.start - 1], body[span.end]) not in {
+        ("‘", "’"),
+        ("“", "”"),
+        ("'", "'"),
+    }:
+        return None
+    intro = body[span.start - 1 : span.end + 1] + " " + honorific[1]
+    if body.count(intro) != 1 or intro not in span.quote:
+        return None
+    if not any(
+        s.start == span.start - 1 and s.answer == intro and s.score > 4 for s in item.alternatives
+    ):
+        return None
+    if not any(
+        s.start == row["start"] and s.end == row["end"] and s.score > 4 for s in item.alternatives
+    ):
+        return None
+    return dict(vars(span))
+
+
+def predicate_span(question: str, item: Reading, selected: Row) -> Row:
+    """Keep the subject of a winning predicate and the complement of a purpose phrase."""
+    answer = selected["answer"]
+    start, end = selected["start"], selected["end"]
+    if item.support <= 0:
+        return selected
+    if (
+        re.search(r"(?:목적|목표)(?:은|는|이|가|[?？])", question)
+        and not re.search(r"이유|결과|문장|인용|누가", question)
+        and (purpose := re.fullmatch(r"(.{4,100}고자)\s+(?:했다|하였다|한다)", answer))
+        and not re.search(r"아니|않|실패|포기|반면|[,.!?。]", answer)
+    ):
+        if any(
+            s.start == start and s.end == start + purpose.end(1) and s.score > 4
+            for s in (item.span, *item.alternatives)
+        ):
+            return {**selected, "answer": purpose[1], "end": start + purpose.end(1)}
+
+    if (
+        answer.endswith(" 주도")
+        and re.search(r"승리국|승리한\s*(?:나라|팀|동맹)|우승팀", question)
+        and not re.search(r"이끈|주도|지도|누가|대표|아닌|제외", question)
+    ):
+        tail = selected["quote"][end - selected["quote_start"] :]
+        winner = re.match(r"의\s+([\w ]{2,32}?)(?:이|가)\s*(?:승리|우승)(?:하|한|했|을)", tail)
+        if winner and not re.search(
+            r"취소|허위|아니|부인|못했|않|정정|오보|무효|부정", selected["quote"]
+        ):
+            a, b = end + winner.start(1), end + winner.end(1)
+            for span in (item.span, *item.alternatives):
+                if (
+                    span.score > 4
+                    and span.end == b
+                    and (
+                        span.start == a
+                        or (
+                            span.start == start
+                            and winner[1].endswith(("동맹", "연합", "연맹", "팀", "선수단"))
+                        )
+                    )
+                ):
+                    return {**selected, "start": a, "end": b, "answer": winner[1]}
+    if (
+        item.support > 2
+        and item.span.score > 8
+        and item.span.answer == answer
+        and item.span.start == start
+        and answer.endswith(("대학교", "대학"))
+        and re.search(r"졸업한\s*(?:대학|학교)|나온\s*(?:대학|학교)|출신\s*대학|학력", question)
+        and not re.search(r"학교명만|대학명만|편입|입학|중퇴|수료", question)
+        and not re.search(r"중퇴|졸업하지|제적|졸업\s*(?:예정|취소)|미졸업", selected["quote"])
+    ):
+        for alt in item.alternatives:
+            if (
+                alt.start == start
+                and alt.end <= selected["quote_end"]
+                and alt.score >= item.span.score - 2
+                and re.fullmatch(re.escape(answer) + r"\s+[가-힣]{1,10}(?:대학|대학원)", alt.answer)
+                and re.match(
+                    r"(?:\([^()\n]{1,85}\))?[을를]\s*졸업(?:했|한|하였|하고|함)",
+                    item.document["content"][alt.end : selected["quote_end"]],
+                )
+            ):
+                return {**selected, "end": alt.end, "answer": alt.answer}
+    return selected
+
+
 def statement_scope(question: str, item: Reading, selected: Row) -> Row:
     """Keep modal and time qualifiers unless the request has already fixed their meaning."""
     answer = selected["answer"]
@@ -396,6 +571,13 @@ def statement_scope(question: str, item: Reading, selected: Row) -> Row:
         and re.fullmatch(r"연간\s+", item.document["content"][start : item.span.start])
     ):
         return {**selected, "answer": item.span.answer, "start": item.span.start}
+    if count := _verified_count(question, item, selected):
+        return count
+    if introduction := _quoted_person(question, item, selected):
+        return introduction
+    specific = predicate_span(question, item, selected)
+    if specific is not selected:
+        return specific
     if address := _business_address(question, item, selected):
         return address
     rate = re.fullmatch(r"(연|월)\s+(\d+(?:\.\d+)?%)", answer)
@@ -471,7 +653,7 @@ def agreed_source(question: str, readings: list[Reading]) -> Reading | None:
         if item.document["title"] == top.document["title"]
         and item.span.answer == top.span.answer
         and item.support >= 2
-        and item.span.score >= 12
+        and (item.span.score >= 12 or _explicit_end(question, item))
     ]
     if (
         len({item.document["id"] for item in matches}) < 2
