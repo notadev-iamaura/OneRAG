@@ -1,3 +1,4 @@
+import json
 from copy import deepcopy
 
 import pytest
@@ -69,3 +70,52 @@ def test_only_the_background_can_change():
     spec["klue"]["fingerprint"] = sha(encode(panel))
     with pytest.raises(ValueError, match="sources"):
         mixed._add_background(panel, spec, articles)
+
+
+def test_prior_hit_lists_are_identical_to_the_earlier_digests():
+    spec = panels.indexed_reservation()
+    assert panels.reservation_sha("round-5") == sha(panels.INDEXED_LOCK.read_bytes())
+    prior = json.loads(mixed.PRIOR_RANKINGS.read_bytes())
+    reserved = spec["panels"]["round-5"]["klue"]
+    sources = set(reserved["klue"]["documents"])
+    assert len(sources) == 80
+    assert len(set(reserved["klue"]["questions"])) == 80
+    assert len(reserved["wiki"]["documents"]) == 432
+    assert sum(row["count"] for row in spec["prior_index"].values()) == 436
+    both = set()
+    for name, hits in prior.items():
+        public = json.loads(panels.LOCK.with_name(f"rag-chat-model-{name}.json").read_bytes())
+        assert sha(encode(hits)) == public["panels"]["klue"]["ranking"]
+        assert sha(encode(hits)) == spec["prior_index"][name]["ranking_sha256"]
+        assert sources.isdisjoint(doc for query in hits for doc in query)
+        original = panels._round_spec(name, "klue")
+        assert set(original["questions"]).isdisjoint(reserved["klue"]["questions"])
+        both.update(original["documents"])
+    assert sources <= both
+    assert sources.isdisjoint(mixed.reservation()["klue"]["documents"])
+    assert panels._round_spec("round-5", "tydi")["documents_count"] == 3121
+    with pytest.raises(ValueError, match="mixed loader"):
+        panels._round_spec("round-5", "klue")
+
+
+def test_prior_question_source_and_all_returned_documents_are_excluded(monkeypatch, tmp_path):
+    rank = [["seen", "also-seen"]]
+    raw = sha(encode(rank))
+    hashes = {"count": 1, "ranking_sha256": raw, "never_returned_sha256": sha(encode(["unused"]))}
+    original = {"documents": ["source", "seen", "also-seen", "unused"], "questions": ["q"]}
+    monkeypatch.setattr(panels, "_round_spec", lambda *args: original)
+    names = ["round-1", "round-2", "round-3"]
+    audit = dict.fromkeys(names, hashes)
+    rankings = dict.fromkeys(names, rank)
+    monkeypatch.setattr(panels, "LOCK", tmp_path / "holdout.json")
+    for name in names:
+        (tmp_path / f"rag-chat-model-{name}.json").write_bytes(
+            encode({"panels": {"klue": {"ranking": raw}}})
+        )
+    assert mixed._check_prior_rankings(audit, rankings, {"q": "source"}) == {"unused"}
+    with pytest.raises(ValueError, match="set of previously"):
+        mixed._check_prior_rankings(audit, rankings, {"q": "unused"})
+    rankings["round-1"] = [["also-seen", "seen"]]
+    # Published results bind the order, not just a set of visible documents.
+    with pytest.raises(ValueError, match="rankings"):
+        mixed._check_prior_rankings(audit, rankings, {"q": "source"})

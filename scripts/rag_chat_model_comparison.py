@@ -109,10 +109,10 @@ def latency(rows: list[Row]) -> Row:
 
 async def run(args: argparse.Namespace) -> Row:
     revision = code_hash()
-    if args.round == "mixed-4":
+    if args.round == "mixed-4" or (args.round == "round-5" and args.dataset == "klue"):
         if args.dataset != "klue" or not args.source or not args.wiki_source:
             raise ValueError("Mixed KLUE requires both original tables")
-        panel = mixed_panel(args.source, args.wiki_source)
+        panel = mixed_panel(args.source, args.wiki_source, indexed=args.round == "round-5")
     else:
         panel = rebuild_round(args.round, args.dataset, args.source, prepared_dir=args.prepared_dir)
     docs = panel["corpus"]
@@ -180,7 +180,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", choices=("klue", "tydi"), required=True)
     parser.add_argument(
-        "--round", choices=("round-1", "round-2", "round-3", "round-4", "mixed-4"), required=True
+        "--round",
+        choices=("round-1", "round-2", "round-3", "round-4", "mixed-4", "round-5"),
+        required=True,
     )
     data = parser.add_mutually_exclusive_group(required=True)
     data.add_argument("--source", type=Path, help="Pinned public table")
@@ -198,11 +200,11 @@ def main() -> int:
     args = parser.parse_args()
     if args.round == "round-4" and args.dataset != "tydi":
         parser.error("Only TyDi has an unused panel for round-4")
-    if args.round == "mixed-4":
+    if args.round == "mixed-4" or (args.round == "round-5" and args.dataset == "klue"):
         if args.dataset != "klue" or not args.wiki_source or not args.source:
-            parser.error("Use --dataset klue, --source and --wiki-source for mixed-4")
+            parser.error("Use --dataset klue, --source and --wiki-source for a mixed corpus")
     elif args.wiki_source:
-        parser.error("Only mixed-4 accepts --wiki-source")
+        parser.error("Only mixed KLUE panels accept --wiki-source")
     if args.dataset == "tydi" and not args.embedding_dir:
         parser.error("Provide a local E5 directory for TyDi")
     if not 0 < args.port < 65536 or not args.model_file.is_absolute():

@@ -18,6 +18,8 @@ MODEL_LOCK = LOCK.with_name("rag-chat-model-panels.json")
 MODEL_LOCK_SHA = "455c2f0608652b657c81ad15043e8043587b30b44d01d1317da99bdfd26beaee"
 TYDI_RESERVE = LOCK.with_name("rag-chat-model-tydi-reserve.json")
 TYDI_RESERVE_SHA = "9397f27b2d0a5cbf9e1c30339edef1fadcb854f86003e10877c581f1ec5172d8"
+INDEXED_LOCK = LOCK.with_name("rag-chat-indexed-reserve.json")
+INDEXED_SHA = "49ff5b96f408a988bf69eb7a1a79739626a28bd0f5c53e2bf3e689073728c1fa"
 
 
 def _klue(rows: list[Row], spec: Row) -> Row:
@@ -101,18 +103,41 @@ def rebuild(dataset: str, source: Path) -> Row:
 
 
 def reservation_sha(name: str) -> str:
+    if name == "round-5":
+        return INDEXED_SHA
     return TYDI_RESERVE_SHA if name == "round-4" else MODEL_LOCK_SHA
 
 
-def _round_spec(name: str, dataset: str) -> Row:
+def _original_reservation(*, extended: bool) -> Row:
     raw = MODEL_LOCK.read_bytes()
     if td.sha(raw) != MODEL_LOCK_SHA:
         raise ValueError("The model comparison reservation has changed")
-    if name == "round-4":
+    if extended:
         raw = TYDI_RESERVE.read_bytes()
         if td.sha(raw) != TYDI_RESERVE_SHA or json.loads(raw)["parent_lock"] != MODEL_LOCK_SHA:
             raise ValueError("Changed or unrelated TyDi reservation")
-    datasets = json.loads(raw)["panels"].get(name, {})
+    spec: Row = json.loads(raw)
+    return spec
+
+
+def indexed_reservation() -> Row:
+    _original_reservation(extended=True)
+    raw = INDEXED_LOCK.read_bytes()
+    if td.sha(raw) != INDEXED_SHA:
+        raise ValueError("Changed indexed evaluation reservation")
+    spec: Row = json.loads(raw)
+    if spec["parent_tydi_sha256"] != TYDI_RESERVE_SHA:
+        raise ValueError("Unrelated indexed evaluation reservation")
+    return spec
+
+
+def _round_spec(name: str, dataset: str) -> Row:
+    if name == "round-5":
+        if dataset != "tydi":
+            raise ValueError("Use the mixed loader to verify previously indexed KLUE sources")
+        later: Row = indexed_reservation()["panels"][name][dataset]
+        return later
+    datasets = _original_reservation(extended=name == "round-4")["panels"].get(name, {})
     if dataset not in datasets:
         raise ValueError("No independent panel reserved for this dataset and round")
     spec: Row = datasets[dataset]
