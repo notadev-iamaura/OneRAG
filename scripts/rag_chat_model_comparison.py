@@ -13,7 +13,7 @@ from typing import Any
 
 from scripts.rag_chat_benchmark import model_files, paired_report, predict
 from scripts.rag_chat_mixed_klue import MIXED_SHA, mixed_panel
-from scripts.rag_chat_panels import rebuild_round, reservation_sha
+from scripts.rag_chat_panels import INDEXED_ROUNDS, rebuild_round, reservation_sha
 from scripts.rag_evidence_product_smoke import generation
 from scripts.rag_growth_ko_eval import grade, write_new
 from scripts.rag_growth_local import Corpus, agent_sha256, file_sha256
@@ -109,10 +109,10 @@ def latency(rows: list[Row]) -> Row:
 
 async def run(args: argparse.Namespace) -> Row:
     revision = code_hash()
-    if args.round == "mixed-4" or (args.round == "round-5" and args.dataset == "klue"):
+    if args.round == "mixed-4" or (args.round in INDEXED_ROUNDS and args.dataset == "klue"):
         if args.dataset != "klue" or not args.source or not args.wiki_source:
             raise ValueError("Mixed KLUE requires both original tables")
-        panel = mixed_panel(args.source, args.wiki_source, indexed=args.round == "round-5")
+        panel = mixed_panel(args.source, args.wiki_source, round_name=args.round)
     else:
         panel = rebuild_round(args.round, args.dataset, args.source, prepared_dir=args.prepared_dir)
     docs = panel["corpus"]
@@ -181,7 +181,7 @@ def main() -> int:
     parser.add_argument("--dataset", choices=("klue", "tydi"), required=True)
     parser.add_argument(
         "--round",
-        choices=("round-1", "round-2", "round-3", "round-4", "mixed-4", "round-5"),
+        choices=("round-1", "round-2", "round-3", "round-4", "mixed-4", *INDEXED_ROUNDS),
         required=True,
     )
     data = parser.add_mutually_exclusive_group(required=True)
@@ -200,7 +200,7 @@ def main() -> int:
     args = parser.parse_args()
     if args.round == "round-4" and args.dataset != "tydi":
         parser.error("Only TyDi has an unused panel for round-4")
-    if args.round == "mixed-4" or (args.round == "round-5" and args.dataset == "klue"):
+    if args.round == "mixed-4" or (args.round in INDEXED_ROUNDS and args.dataset == "klue"):
         if args.dataset != "klue" or not args.wiki_source or not args.source:
             parser.error("Use --dataset klue, --source and --wiki-source for a mixed corpus")
     elif args.wiki_source:

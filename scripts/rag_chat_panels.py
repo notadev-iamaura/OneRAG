@@ -20,6 +20,9 @@ TYDI_RESERVE = LOCK.with_name("rag-chat-model-tydi-reserve.json")
 TYDI_RESERVE_SHA = "9397f27b2d0a5cbf9e1c30339edef1fadcb854f86003e10877c581f1ec5172d8"
 INDEXED_LOCK = LOCK.with_name("rag-chat-indexed-reserve.json")
 INDEXED_SHA = "49ff5b96f408a988bf69eb7a1a79739626a28bd0f5c53e2bf3e689073728c1fa"
+INDEXED_NEXT = LOCK.with_name("rag-chat-indexed-reserve-6.json")
+INDEXED_NEXT_SHA = "5c9c1e38ea880e3e5fd2c7b7bd9bf57981c672a63db817e94558d126c6dce069"
+INDEXED_ROUNDS = ("round-5", "round-6")
 
 
 def _klue(rows: list[Row], spec: Row) -> Row:
@@ -103,8 +106,8 @@ def rebuild(dataset: str, source: Path) -> Row:
 
 
 def reservation_sha(name: str) -> str:
-    if name == "round-5":
-        return INDEXED_SHA
+    if name in INDEXED_ROUNDS:
+        return INDEXED_SHA if name == "round-5" else INDEXED_NEXT_SHA
     return TYDI_RESERVE_SHA if name == "round-4" else MODEL_LOCK_SHA
 
 
@@ -120,7 +123,7 @@ def _original_reservation(*, extended: bool) -> Row:
     return spec
 
 
-def indexed_reservation() -> Row:
+def indexed_reservation(name: str = "round-5") -> Row:
     _original_reservation(extended=True)
     raw = INDEXED_LOCK.read_bytes()
     if td.sha(raw) != INDEXED_SHA:
@@ -128,14 +131,24 @@ def indexed_reservation() -> Row:
     spec: Row = json.loads(raw)
     if spec["parent_tydi_sha256"] != TYDI_RESERVE_SHA:
         raise ValueError("Unrelated indexed evaluation reservation")
-    return spec
+    if name == "round-5":
+        return spec
+    if name != "round-6":
+        raise ValueError("Unknown indexed evaluation")
+    raw = INDEXED_NEXT.read_bytes()
+    if td.sha(raw) != INDEXED_NEXT_SHA:
+        raise ValueError("Changed next indexed reservation")
+    latest: Row = json.loads(raw)
+    if latest["parent_indexed_sha256"] != INDEXED_SHA:
+        raise ValueError("Unrelated next indexed reservation")
+    return latest
 
 
 def _round_spec(name: str, dataset: str) -> Row:
-    if name == "round-5":
+    if name in INDEXED_ROUNDS:
         if dataset != "tydi":
             raise ValueError("Use the mixed loader to verify previously indexed KLUE sources")
-        later: Row = indexed_reservation()["panels"][name][dataset]
+        later: Row = indexed_reservation(name)["panels"][name][dataset]
         return later
     datasets = _original_reservation(extended=name == "round-4")["panels"].get(name, {})
     if dataset not in datasets:

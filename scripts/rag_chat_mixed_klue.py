@@ -17,20 +17,34 @@ MIXED_SHA = "74367563b843e3798821dd01ee5c6b466c2235528edfa98a6e395a42e6c3b630"
 
 
 PRIOR_RANKINGS = panels.LOCK.with_name("rag-chat-prior-rankings.json")
+MIXED_RANKING = panels.LOCK.with_name("rag-chat-prior-rankings-4.json")
 
 
 def _check_prior_rankings(audit: Row, rankings: Row, sources: dict[str, str]) -> set[str]:
     """Use the historical ordered hits, never model accuracy or the new answers."""
     unused: set[str] = set()
-    for name in ("round-1", "round-2", "round-3"):
-        previous = panels._round_spec(name, "klue")
+    names = ["round-1", "round-2", "round-3"]
+    if "round-4" in audit:
+        names.append("round-4")
+    for name in names:
+        if name == "round-4":
+            previous = reservation()["klue"]
+            published = json.loads(
+                panels.LOCK.with_name("rag-chat-model-round-4-klue.json").read_bytes()
+            )
+            expected = published["ranking_sha256"]
+        else:
+            previous = panels._round_spec(name, "klue")
+            published = json.loads(
+                panels.LOCK.with_name(f"rag-chat-model-{name}.json").read_bytes()
+            )
+            expected = published["panels"]["klue"]["ranking"]
         observed = rankings[name]
         receipt = audit[name]
-        published = json.loads(panels.LOCK.with_name(f"rag-chat-model-{name}.json").read_bytes())
         checksum = td.sha(td.encode(observed))
         if (
             checksum != receipt["ranking_sha256"]
-            or checksum != published["panels"]["klue"]["ranking"]
+            or checksum != expected
             or len(observed) != len(previous["questions"])
         ):
             raise ValueError("Changed historical retrieval rankings")
@@ -46,25 +60,28 @@ def _check_prior_rankings(audit: Row, rankings: Row, sources: dict[str, str]) ->
     return unused
 
 
-def _indexed_spec(rows: list[Row], earlier: Row) -> Row:
-    lock = panels.indexed_reservation()
-    if lock["parent_mixed_sha256"] != MIXED_SHA:
+def _indexed_spec(rows: list[Row], earlier: Row, name: str) -> Row:
+    first = panels.indexed_reservation()
+    if first["parent_mixed_sha256"] != MIXED_SHA:
         raise ValueError("Unrelated KLUE reservation")
+    lock = panels.indexed_reservation(name)
     sources = {row["guid"]: digest(row["context"])[:20] for row in rows}
-    unused = _check_prior_rankings(
-        lock["prior_index"], json.loads(PRIOR_RANKINGS.read_bytes()), sources
-    )
-    spec: Row = lock["panels"]["round-5"]["klue"]
+    rankings = json.loads(PRIOR_RANKINGS.read_bytes())
+    omit = {v["id"] for v in earlier["wiki"]["documents"]}
+    if name == "round-6":
+        rankings["round-4"] = json.loads(MIXED_RANKING.read_bytes())
+        last = first["panels"]["round-5"]["klue"]
+        omit.update(last["klue"]["documents"])
+        omit.update(v["id"] for v in last["wiki"]["documents"])
+    unused = _check_prior_rankings(lock["prior_index"], rankings, sources) - omit
+    spec: Row = lock["panels"][name]["klue"]
     chosen = {sources[q] for q in spec["klue"]["questions"]}
     if (
-        len(unused) != 436
+        len(unused) != (501 if name == "round-6" else 436)
         or len(chosen) != 80
         or not chosen.issubset(unused)
         or chosen != set(spec["klue"]["documents"])
-        or chosen.intersection(earlier["klue"]["documents"])
-        or {v["id"] for v in spec["wiki"]["documents"]}.intersection(
-            v["id"] for v in earlier["wiki"]["documents"]
-        )
+        or not omit.isdisjoint(v["id"] for v in spec["wiki"]["documents"])
     ):
         raise ValueError("Indexed evaluation overlaps previous evidence")
     return spec
@@ -120,12 +137,12 @@ def _add_background(panel: Row, spec: Row, articles: list[Row]) -> Row:
     return result
 
 
-def mixed_panel(source: Path, background: Path, *, indexed: bool = False) -> Row:
+def mixed_panel(source: Path, background: Path, *, round_name: str = "mixed-4") -> Row:
     earlier = reservation()
     if td.digest(background) != earlier["wiki"]["sha256"]:
         raise ValueError("Background checksum differs")
     rows = parquet_rows(source, td.TRAIN_SHA256)
-    spec = _indexed_spec(rows, earlier) if indexed else earlier
+    spec = earlier if round_name == "mixed-4" else _indexed_spec(rows, earlier, round_name)
     if spec["wiki"]["sha256"] != earlier["wiki"]["sha256"]:
         raise ValueError("Unexpected Wikipedia table")
     panel = panels._klue(rows, spec["klue"])

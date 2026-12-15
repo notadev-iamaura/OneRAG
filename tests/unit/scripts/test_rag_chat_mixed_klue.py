@@ -119,3 +119,46 @@ def test_prior_question_source_and_all_returned_documents_are_excluded(monkeypat
     # Published results bind the order, not just a set of visible documents.
     with pytest.raises(ValueError, match="rankings"):
         mixed._check_prior_rankings(audit, rankings, {"q": "source"})
+
+
+def test_next_indexed_panel_excludes_prior_qa_and_search_hits():
+    previous = panels.indexed_reservation()["panels"]["round-5"]["klue"]
+    lock = panels.indexed_reservation("round-6")
+    choice = lock["panels"]["round-6"]["klue"]
+    assert sha(encode(lock)) == panels.reservation_sha("round-6")
+    assert lock["parent_indexed_sha256"] == panels.reservation_sha("round-5")
+    assert panels._round_spec("round-6", "tydi")["documents_count"] == 3196
+    assert len(set(choice["klue"]["questions"])) == 80
+    ids = set(choice["klue"]["documents"])
+    assert len(ids) == 80
+    wiki = {x["id"] for x in choice["wiki"]["documents"]}
+    assert len(wiki) == 432
+    assert not ids.intersection(previous["klue"]["documents"])
+    assert not ids.intersection(wiki)
+    earlier = mixed.reservation()
+    assert not wiki.intersection(
+        x["id"] for x in previous["wiki"]["documents"] + earlier["wiki"]["documents"]
+    )
+    history = json.loads(mixed.PRIOR_RANKINGS.read_bytes())
+    history["round-4"] = json.loads(mixed.MIXED_RANKING.read_bytes())
+    for name, found in history.items():
+        prior = earlier["klue"] if name == "round-4" else panels._round_spec(name, "klue")
+        assert ids.isdisjoint(key for hits in found for key in hits)
+        assert set(choice["klue"]["questions"]).isdisjoint(prior["questions"])
+        assert sha(encode(found)) == lock["prior_index"][name]["ranking_sha256"]
+    assert len(ids.intersection(earlier["klue"]["documents"])) == 15
+
+
+def test_next_reservation_cannot_change_or_select_an_unknown_round(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="Unknown indexed"):
+        panels.indexed_reservation("unknown")
+    path = tmp_path / "reserve.json"
+    contents = panels.indexed_reservation("round-6")
+    contents["parent_indexed_sha256"] = "bad"
+    path.write_bytes(encode(contents))
+    monkeypatch.setattr(panels, "INDEXED_NEXT", path)
+    with pytest.raises(ValueError, match="Changed next"):
+        panels.indexed_reservation("round-6")
+    monkeypatch.setattr(panels, "INDEXED_NEXT_SHA", sha(path.read_bytes()))
+    with pytest.raises(ValueError, match="Unrelated next"):
+        panels.indexed_reservation("round-6")
