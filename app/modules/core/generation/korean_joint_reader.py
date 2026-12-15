@@ -40,6 +40,14 @@ from .korean_question_constraints import (
     relation_supported,
     uncertain_date,
 )
+from .korean_source_focus import (
+    agreed_source,
+    asked_extent,
+    biographical_date,
+    different_designator,
+    direct_definition,
+    named_heading,
+)
 from .korean_span_reader import SpanAnswer
 
 Row = dict[str, Any]
@@ -87,6 +95,13 @@ def rerank(question: str, readings: list[Reading]) -> list[Reading]:
         doc = item.document
         margin = min(12.0, max(-12.0, item.span.score))
         penalty = 2.0 if missing_subject(question, doc["title"], doc["content"]) else 0.0
+        event = biographical_date(question, doc["title"], vars(item.span))
+        if event < 0:
+            penalty += 8
+        elif event and item.support > 0 and item.span.score > 8:
+            penalty -= 5
+        if direct_definition(question, item) is not None:
+            penalty -= 5
         if parent_of_different_person(question, doc["title"], doc["content"], item.span.quote):
             penalty += 5
         if (
@@ -436,7 +451,9 @@ def focus(question: str, item: Reading, span: Row) -> Row:
     date = _CALENDAR.fullmatch(answer)
     place = _PROPER_PLACE.fullmatch(answer)
     people = _PEOPLE.fullmatch(answer)
-    if (
+    if length := asked_extent(question, item, span):
+        b = a + length
+    elif (
         re.fullmatch(r"\d{1,2}월\s*\d{1,2}일", answer)
         and re.search(r"언제|기념일|날짜", question)
         and not re.search(r"몇\s*월|그해|올해|작년|처음|최초|\d{3,4}년", question)
@@ -759,17 +776,70 @@ def _finalize(
     if not keep_position:
         selected = _best_mention(question, item, selected)
     selected = calendar_context(question, item, selected)
+    if selected["start"] == item.span.start and selected["answer"] == item.span.answer:
+        selected = direct_definition(question, item) or selected
     if _inside_identifier(doc["content"], selected["start"], selected["end"]):
         raise ValueError("The selected answer splits an identifier or number")
     quote = selected["quote"]
     left = selected["quote_start"]
     if uncertain_date(question, quote, selected["start"] - left, selected["end"] - left):
         return None
+    if biographical_date(question, doc["title"], selected) < 0 or different_designator(
+        question, quote
+    ):
+        return None
     if parent_of_different_person(question, doc["title"], doc["content"], quote):
         return None
     if incompatible(remaining_conditions(question, selected), quote, doc["title"], doc["content"]):
         return None
     return selected
+
+
+def _review_source(question: str, readings: list[Reading], answer: Row) -> bool:
+    """Recheck a competing source only if it has a stronger, identifiable link to the question."""
+    first = readings[0]
+    span = first.span
+    # Ask again without distractors if the model only echoed the category
+    # while a passage contains the complete definition and a named subject.
+    if answer["answer"] in question and direct_definition(question, first):
+        return True
+    if (
+        answer["source_id"] == first.document["id"]
+        or first.support < 2
+        or span.score < 12
+        or "\n" in span.answer
+        or span.answer in question
+        or missing_subject(question, first.document["title"], first.document["content"])
+    ):
+        return False
+    other = next(x for x in readings if x.document["id"] == answer["source_id"])
+    if more_precise_date(question, first, readings) and span.answer.startswith(answer["answer"]):
+        return True
+    if relation_supported(question, span.quote, span.answer) and not relation_supported(
+        question, answer["quote"], answer["answer"]
+    ):
+        return True
+    if not has_query_anchors(question, span.quote):
+        return False
+    if answer["answer"] == span.answer:
+        return span.answer == first.document["title"] and first.document["title"] in span.quote
+    if span.answer == "매년 " + answer["answer"] and re.search(r"언제|기념일|날짜", question):
+        return not re.search(r"처음|최초|작년|올해|\d{3,4}년", question)
+    return other.support < 2 and other.span.score < 8
+
+
+async def _ask(
+    model: Any, question: str, readings: list[Reading]
+) -> tuple[str, dict[str, Sentence]]:
+    payload, refs = prompt(question, readings)
+    raw = await model.generate_text(
+        prompt=payload,
+        system_prompt=INSTRUCTIONS,
+        max_tokens=65,
+        temperature=0,
+        require_complete=True,
+    )
+    return locate(question, refs, raw), refs
 
 
 async def read(model: Any, question: str, readings: list[Reading]) -> Row | None:
@@ -789,8 +859,14 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
         if len({item.span.answer for item in tenures}) > 1:
             return None
         return _finalize(question, tenures[0], vars(tenures[0].span))
-    if confident(question, readings[0], tuple(readings[1:])):
-        return _finalize(question, readings[0], corroborated_entity(readings[0], readings[1:]))
+    first = readings[0]
+    if heading := named_heading(question, first):
+        return _finalize(question, first, heading)
+    agreed = agreed_source(question, readings)
+    if confident(question, first, tuple(readings[1:])):
+        if agreed:
+            return _finalize(question, agreed, vars(agreed.span))
+        return _finalize(question, first, corroborated_entity(first, readings[1:]))
     # No possible answer in this shortlist would satisfy the support gate.
     if re.search(r"(?:모두|전부|합해서|합쳐서|총)\s*몇", question) and all(
         item.support <= 0 for item in readings
@@ -799,12 +875,43 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
         return None
     if all(item.support <= 0 and item.span.score <= 8 for item in readings):
         return None
-    payload, refs = prompt(question, readings)
-    raw = await model.generate_text(
-        prompt=payload,
-        system_prompt=INSTRUCTIONS,
-        max_tokens=65,
-        temperature=0,
-        require_complete=True,
-    )
-    return resolve(question, readings, refs, locate(question, refs, raw))
+    literal, refs = await _ask(model, question, readings)
+    answer = resolve(question, readings, refs, literal)
+    if (
+        answer
+        and agreed
+        and answer["answer"] == agreed.span.answer
+        and any(
+            x.document["id"] == answer["source_id"]
+            and x.document["title"] == agreed.document["title"]
+            for x in readings
+        )
+    ):
+        return _finalize(question, agreed, vars(agreed.span)) or answer
+    if answer and literal != "NONE" and _review_source(question, readings, answer):
+        # Use just one passage in this check. Never give the model the
+        # proposed answer, or use a refusal to replace the original source.
+        confirmation, refs = await _ask(model, question, [first])
+        if confirmation != "NONE":
+            reviewed = resolve(question, [first], refs, confirmation)
+            if (
+                reviewed
+                and reviewed["start"] == first.span.start
+                and reviewed["end"] == first.span.end
+            ):
+                return reviewed
+            if (
+                reviewed
+                and reviewed["end"] == first.span.end
+                and reviewed["start"] < first.span.start
+            ):
+                # The sole extra modifier repeats the requested location.
+                prefix = first.document["content"][reviewed["start"] : first.span.start]
+                place = re.fullmatch(r"([가-힣]{2,12})에\s+있는\s+", prefix)
+                if (
+                    place
+                    and re.match(re.escape(place[1]) + r"(?:\s|[에의은는이가을를적])", question)
+                    and not re.search(r"비교|제외|아닌|아니라|대신", question)
+                ):
+                    return _finalize(question, first, vars(first.span), keep_position=True)
+    return answer

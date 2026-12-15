@@ -554,6 +554,9 @@ def supported_focus(question: str, item: Reading) -> bool:
         return False
     if "요일" in question or _PRIOR.search(question) or _UNFINISHED.search(item.span.answer):
         return False
+    if re.search(r"(?:좌표|위도|경도)(?:는|은|가|를|이)?\s*(?:무엇|얼마|몇|[?？])", question):
+        if not re.search(r"\d", item.span.answer):
+            return False
     attribute = re.search(r"의\s+([가-힣]{3,}?)(?:은|는|이|가)\s", question)
     if attribute and attribute[1] not in item.span.quote:
         return False

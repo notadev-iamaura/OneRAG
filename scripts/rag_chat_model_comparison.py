@@ -91,6 +91,7 @@ def code_hash() -> str:
         "tydi_evidence_spans",
         "english_span_proposals",
         "korean_question_constraints",
+        "korean_source_focus",
         "korean_span_reader",
         "korean_corroborated_evidence",
         "korean_evidence_safety",
