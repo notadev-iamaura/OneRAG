@@ -118,6 +118,23 @@ _INTERVAL = re.compile(rf"(?<!\d)({_DAY_PART})\s*부터\s*({_DAY_PART})\s*까지
 
 def date_endpoint(question: str, item: Reading, row: Row) -> Row:
     """Isolate the requested endpoint of one explicit interval without moving the citation."""
+    # A single date with an attached endpoint particle also answers
+    # a request for a day. A duration or a two-ended question does not.
+    if item.support > 0 and item.span.score > 4:
+        at = re.fullmatch(rf"({_DAY_PART})(까지|부터)", row["answer"])
+        if (
+            at
+            and re.search(r"(?:며칠|몇\s*월\s*며칠|언제)" + at[2], question)
+            and not re.search(r"기간|며칠간|일수|얼마|이전|이후|각각", question)
+            and len(re.findall(r"부터|까지", question)) == 1
+            and item.span.start == row["start"]
+            and item.span.answer == at[1]
+            and any(
+                s.start == row["start"] and s.end == row["end"] and s.score > 0
+                for s in item.alternatives
+            )
+        ):
+            return {**row, "answer": at[1], "end": item.span.end}
     if item.support <= 0 or re.search(r"기간|얼마|며칠|일수|각각|얼마나|몇\s*일간|범위", question):
         return row
     begin = bool(re.search(r"시작|개시|개막|첫날|언제부터", question))

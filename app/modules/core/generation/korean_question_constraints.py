@@ -215,6 +215,43 @@ def relation_supported(question: str, quote: str, answer: str) -> bool:
         and question.replace("의 ", " ").startswith(label.strip())
     ):
         return True
+    # An explicit neighbouring landmark is stronger than an unrelated
+    # article headword that happens to name a station.
+    if link := re.search(
+        r"([\w ]{3,36}?)(?:과|와|에서)\s*(?:가까운|가장 가까운|인접한)\s*(역|정류장|공항|항구)",
+        question,
+    ):
+        anchor = link[1].strip()
+        if (
+            len(anchor) < 3
+            or not answer.endswith(link[2])
+            or "가장" in link[0]
+            or re.search(r"아닌|비교|이전", question)
+        ):
+            return False
+        return bool(
+            re.search(
+                re.escape(anchor) + r"\s*[(（]\s*" + re.escape(answer) + r"\s+인접\s*[)）]", quote
+            )
+        )
+    if (
+        re.search(r"첫\s*활동\s*(?:시기|일자)|최초\s*활동\s*시기", question)
+        and re.fullmatch(r"\d{4}년\s*\d{1,2}월(?:\s*\d{1,2}일)?", answer)
+        and re.search(
+            re.escape(answer)
+            + r"[^.!?\n]{0,48}첫\s*(?:활동|정식\s*공연|라이브\s*공연|공연|출전|경기|방송)",
+            quote,
+        )
+        and not re.search(r"이후|이전|처음으로는|예정|계획|취소|아니|않았|복귀|재결성|다시", quote)
+    ):
+        return True
+    if (
+        re.search(r"(?:이|가)\s*(?:있는|나오는|나온)\s*곳(?:은|이|[?？])", question)
+        and len(answer) >= 2
+        and not re.search(r"않|못|아니|없는", quote)
+        and re.search(re.escape(answer) + r"에서\s*(?:나온|나오는|흘러나|발견|채취)", quote)
+    ):
+        return True
     if not re.search(r"[가-힣A-Za-z]", answer):
         return False
     if re.search(r"고향|출생지|태어난\s*(?:곳|도시|지역)", question):

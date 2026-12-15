@@ -183,6 +183,132 @@ _DATE_TIME = re.compile(
 _COUNT_NOUN = re.compile(r"(\d+(?:,\d{3})*(?:만|억)?\s*(?:개|명|곳|건|종|대))\s+([가-힣]{2,12})")
 
 
+def attributed_repeat(question: str, item: Reading, row: Row) -> Row | None:
+    """Keep both statements when an immediate repetition names the owner of a claim."""
+    answer = row["answer"]
+    proposal = item.span
+    if (
+        item.support <= 1
+        or proposal.score <= 4
+        or proposal.start != row["start"]
+        or answer != proposal.answer
+        or not re.fullmatch(r"[가-힣A-Za-z]{4,20}", answer)
+        or len(proposal.quote) > 420
+        or proposal.quote.count(answer) != 2
+        or re.search(r"다른|각각|이전|이후|비교|[0-9]", question)
+        or _NEGATED.search(proposal.quote)
+        or re.search(r"반면|정정|취소|그러나|다른|거짓|의혹", proposal.quote)
+    ):
+        return None
+    owner = re.findall(r"(?<!\w)([가-힣A-Za-z]{3,14})의\s+", question)
+    before = item.document["content"][proposal.quote_start : row["start"]]
+    if (
+        len(owner) != 1
+        or owner[0] in before
+        or owner[0] in answer
+        or re.search(
+            r"\w{2,}의\s*$|\w+(?:상사|은행|회사|법인|공사|그룹|협회|재단)[은는이가]\s", before
+        )
+    ):
+        return None
+    after = item.document["content"][row["end"] : proposal.quote_end]
+    link = re.match(
+        r"[을를]\s+[^.!?。\n]{1,60}다\.\s*"
+        + re.escape(owner[0])
+        + r"의\s+("
+        + re.escape(answer)
+        + r")[은는이가]",
+        after,
+    )
+    if not link:
+        return None
+    start = row["end"] + link.start(1)
+    return {
+        **row,
+        "start": start,
+        "end": start + len(answer),
+        "quote": proposal.quote,
+        "quote_start": proposal.quote_start,
+        "quote_end": proposal.quote_end,
+    }
+
+
+def complete_definition(question: str, item: Reading, row: Row) -> Row | None:
+    """Preserve a directly attached defining clause on an independently located term."""
+    span = item.span
+    name = item.document["title"]
+    if (
+        item.support <= 0
+        or span.score <= 4
+        or not name
+        or len(name) < 2
+        or not re.fullmatch(
+            re.escape(name) + r"(?:이란|란|이란\s*것은)\s*(?:무엇(?:인가요?|입니까)?)?[?？]?",
+            question.strip(),
+        )
+        or span.start != row["start"]
+        or span.end > row["quote_end"]
+        or not row["quote"].lstrip().startswith(name)
+        or not span.answer.startswith(row["answer"])
+        or not re.match(
+            r"(?:으)?로서,\s*(?:특히|주로|구체적으로)\s+", span.answer[len(row["answer"]) :]
+        )
+        or not re.match(r"이다[.。]", item.document["content"][span.end :])
+        or _NEGATED.search(span.answer)
+        or re.search(r"[.\n!?。]|아니라|그러나|반면|다만", span.answer)
+        or not any(
+            alt.start == row["start"] and alt.end == row["end"] and alt.score > 3
+            for alt in item.alternatives
+        )
+    ):
+        return None
+    return {**row, "end": span.end, "answer": span.answer}
+
+
+def named_birth_record(
+    question: str, chosen: Row, readings: list[Reading]
+) -> tuple[Reading, Row] | None:
+    """Prefer a full-name entry only when another passage attests the same birth date."""
+    born = re.match(r"^([가-힣 ]{2,40}?)(?:의)?\s+(?:생일|생년월일|출생일)", question)
+    if (
+        not born
+        or not re.fullmatch(r"\d{4}년\s*\d{1,2}월\s*\d{1,2}일", chosen["answer"])
+        or re.search(r"음력|양력|기념|같은|비교|각각", question)
+        or not re.search(r"태어|출생", chosen["quote"])
+    ):
+        return None
+    origin = next((x for x in readings if x.document["id"] == chosen["source_id"]), None)
+    if (
+        not origin
+        or origin.support < 2
+        or origin.span.score < 8
+        or chosen["answer"] != origin.span.answer
+    ):
+        return None
+    matches = []
+    for item in readings:
+        if (
+            item is origin
+            or item.document["title"] != origin.document["title"]
+            or item.support < 2
+            or item.span.score < 8
+        ):
+            continue
+        for span in (item.span, *item.alternatives):
+            if span.answer != chosen["answer"] or span.score < item.span.score - 2:
+                continue
+            life = _LIFESPAN.match(span.quote)
+            if (
+                life
+                and life[1].strip() == born[1].strip()
+                and life[2] == span.answer
+                and life.start(2) == span.start - span.quote_start
+                and not _NEGATED.search(span.quote)
+            ):
+                matches.append((item, dict(vars(span))))
+    return matches[0] if len(matches) == 1 else None
+
+
 def _business_address(question: str, item: Reading, selected: Row) -> Row | None:
     """Require a confirmed street address in the same headquarters statement."""
     answer = selected["answer"]
