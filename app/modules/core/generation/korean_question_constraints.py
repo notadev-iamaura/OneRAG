@@ -21,7 +21,24 @@ _GENERIC = {"우리나라", "그중에서", "사람들", "대부분", "이들", 
 _ALIAS = re.compile(r"[A-Z]{2,}|[가-힣]{2,}\s*[(（]")
 
 
+_OFFICE = re.compile(
+    r"(?<!\d)(?:제\s*)?(\d{1,4})대\s*(대통령|국왕|황제|총독|총리|수상|교황|여왕|감독|회장)"
+)
+
+
+def numbered_office(question: str, quote: str) -> bool | None:
+    """Return an explicit match or conflict, leaving silent statements undecided."""
+    request = _OFFICE.search(question)
+    if request and not _OFFICE.search(question, request.end()):
+        orders = {number for number, role in _OFFICE.findall(quote) if role == request[2]}
+        if orders:
+            return request[1] in orders
+    return None
+
+
 def incompatible(question: str, quote: str, title: str, body: str) -> bool:
+    if numbered_office(question, quote) is False:
+        return True
     hours = {str(_NUMBERS.get(t, t)) for t in _HOURS.findall(question)}
     if hours and not hours.issubset(str(_NUMBERS.get(t, t)) for t in _HOURS.findall(quote)):
         return True
@@ -46,3 +63,56 @@ def missing_subject(question: str, title: str, body: str) -> bool:
     if subject in text or _ALIAS.search(question):
         return False
     return not any(subject[i : i + 2] in text for i in range(len(subject) - 1))
+
+
+_DATE_PART = r"(?:\d{2,4}년(?:\s*\d{1,2}월(?:\s*\d{1,2}일)?)?|\d{1,2}월(?:\s*\d{1,2}일)?|\d{1,2}일)"
+_DATE_ALTERNATIVES = re.compile(rf"(?<!\d){_DATE_PART}(?:\s*(?:또는|혹은|/)\s*{_DATE_PART})+")
+_PARENT = re.compile(r"(?<![가-힣])(?:아버지|어머니|부친|모친|부모)")
+_CHILD_ENTRY = re.compile(
+    r"^\s*(?:아들|딸|자녀|장남|장녀|차남|차녀|막내아들|막내딸)\s*[:：]\s*([가-힣]{2,12})(?=[\s(,]|$)",
+    re.MULTILINE,
+)
+
+
+def uncertain_date(question: str, quote: str, start: int, end: int) -> bool:
+    """Do not assert one branch of an unresolved date as a definite answer."""
+    if not re.search(r"언제|몇\s*[년월일]|어느\s*해|날짜|일자|연도|시기", question):
+        return False
+    for match in _DATE_ALTERNATIVES.finditer(quote):
+        left, right = match.span()
+        if left < end and start < right and (start > left or end < right or "/" in match[0]):
+            return True
+    return False
+
+
+def parent_of_different_person(question: str, title: str, body: str, quote: str) -> bool:
+    """A parent's row is relative to the entry owner, not to a child listed in it."""
+    if not _PARENT.search(question) or not re.match(
+        r"^\s*(?:아버지|어머니|부친|모친|부모)\s*[:：]", quote
+    ):
+        return False
+    if not title or title in question:
+        return False
+    return any(
+        re.search(r"(?<![가-힣])" + re.escape(child) + r"(?:의|은|는|이|가)?(?:\s|$)", question)
+        for child in _CHILD_ENTRY.findall(body)
+    )
+
+
+def relation_supported(question: str, quote: str, answer: str) -> bool:
+    """Prefer statements of birth or foundation to nationality or a later office holder."""
+    if numbered_office(question, quote):
+        return True
+    if not re.search(r"[가-힣A-Za-z]", answer):
+        return False
+    if re.search(r"고향|출생지|태어난\s*(?:곳|도시|지역)", question):
+        return bool(re.search(re.escape(answer) + r"\s*에서\s*(?:태어|출생|났다)", quote))
+    if re.search(r"초대\s*(?:왕|국왕|황제|군주|대통령|대표|감독|회장|총리)", question):
+        return bool(
+            re.search(r"초대|제\s*1대|창단", quote)
+            or re.search(
+                re.escape(answer) + r"(?:이|가|는|은)\s+[^.?!]{0,65}(?:창시|건국|개국|세웠다)",
+                quote,
+            )
+        )
+    return False

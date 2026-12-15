@@ -25,7 +25,14 @@ from .korean_literal_choice import (
     whole_offsets,
 )
 from .korean_mention_coverage import select as select_mention
-from .korean_question_constraints import incompatible, missing_subject
+from .korean_question_constraints import (
+    incompatible,
+    missing_subject,
+    numbered_office,
+    parent_of_different_person,
+    relation_supported,
+    uncertain_date,
+)
 from .korean_span_reader import SpanAnswer
 
 Row = dict[str, Any]
@@ -73,6 +80,14 @@ def rerank(question: str, readings: list[Reading]) -> list[Reading]:
         doc = item.document
         margin = min(12.0, max(-12.0, item.span.score))
         penalty = 2.0 if missing_subject(question, doc["title"], doc["content"]) else 0.0
+        if parent_of_different_person(question, doc["title"], doc["content"], item.span.quote):
+            penalty += 5
+        if (
+            item.support > 0
+            and item.span.score > 0
+            and relation_supported(question, item.span.quote, item.span.answer)
+        ):
+            penalty -= 6
         answer = item.span.answer
         if (
             answer in question
@@ -103,7 +118,7 @@ def rerank(question: str, readings: list[Reading]) -> list[Reading]:
     return [row for _, row in ranked[:limit]]
 
 
-_PASSAGE_BYTES = 3300
+_PASSAGE_BYTES = 2560
 
 
 def _excerpt(sentence: Sentence, budget: int) -> Sentence:
@@ -401,7 +416,13 @@ def focus(question: str, item: Reading, span: Row) -> Row:
     elif re.fullmatch(r"[가-힣]+(?:\s+[가-힣]+)?\s*\d+세", answer) and _NAME.search(question):
         # A regnal number needs the preceding office when two sovereigns share a name.
         role = _ROLE.search(body[span["quote_start"] : a])
-        if role and re.search(r"\d+세", question):
+        if role and (
+            re.search(r"\d+세", question)
+            or (
+                item.document["title"] == role[0] + answer
+                and numbered_office(question, span["quote"])
+            )
+        ):
             a -= len(role[0])
     elif _EVENT.search(answer) and not re.search(r"\d", answer):
         prefix = _EVENT_PREFIX.search(body[span["quote_start"] : a])
@@ -570,12 +591,34 @@ def resolve(
     return _finalize(question, item, chosen)
 
 
+def _complete_attribution(item: Reading, chosen: Row) -> Row:
+    """An abbreviated foreign name inside parentheses can split a title from its predicate."""
+    quote = chosen["quote"]
+    if quote.count("(") != quote.count(")") + 1 or not re.search(r"\b[A-Z]{1,3}\.$", quote):
+        return chosen
+    right = chosen["quote_end"]
+    tail = re.match(
+        r" [^()\n.!?]{1,110}\)[^()\n.!?]{0,100}(?:\([^()\n.!?]{0,90}\))?[^()\n.!?]{0,40}[.!?]",
+        item.document["content"][right : right + 300],
+    )
+    if not tail:
+        return chosen
+    return {**chosen, "quote": quote + tail[0], "quote_end": right + tail.end()}
+
+
 def _finalize(question: str, item: Reading, chosen: Row) -> Row | None:
     doc = item.document
+    chosen = _complete_attribution(item, chosen)
     selected = _best_mention(question, item, focus(question, item, chosen))
     if _inside_identifier(doc["content"], selected["start"], selected["end"]):
         raise ValueError("The selected answer splits an identifier or number")
-    if incompatible(question, selected["quote"], doc["title"], doc["content"]):
+    quote = selected["quote"]
+    left = selected["quote_start"]
+    if uncertain_date(question, quote, selected["start"] - left, selected["end"] - left):
+        return None
+    if parent_of_different_person(question, doc["title"], doc["content"], quote):
+        return None
+    if incompatible(question, quote, doc["title"], doc["content"]):
         return None
     return selected
 
