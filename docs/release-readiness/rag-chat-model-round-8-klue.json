@@ -1,0 +1,148 @@
+{
+  "dataset": "klue",
+  "round": "round-8",
+  "corpus_kind": "indexed_only_klue_with_wikipedia_background",
+  "commit": "80b6eaf3ed2ac104aeacd15373f6c0142804abe9",
+  "code_sha256": "4873adf940b76be223b7f4e343f3f14fb325729dae34cb8f9b2936f02ff8e07b",
+  "lock_sha256": "2802308509d23dac0d73062dcdb6eb1835e6a2d84a4a5b750dc6146b459027ab",
+  "panel_sha256": "6e91aa07bd198dc3a79f1f3bb664d90aca23021c1700c514101becd15a3076ec",
+  "ranking_sha256": "a2191ce58618fb031aaab2927baa7d8a48c12d5d78a43c7150d2f942f54a9902",
+  "annotation": "official",
+  "counts": {
+    "corpus": 512,
+    "labels": 80,
+    "questions": 80
+  },
+  "policies": [
+    "checked_korean_span",
+    "joint_korean_span"
+  ],
+  "top_k": [
+    1,
+    4
+  ],
+  "device": "mps",
+  "model_alias": "onerag-gem",
+  "gguf_sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+  "server_flags": "--load-mode mmap -ngl all -ub 128 --log-disable",
+  "weights": {
+    "reader": {
+      "config.json": "703f1a972c40f94125abf63172d8f96d17d69c5c19ec63a89d1b6afcce4638e6",
+      "eval_results.json": "0dd11cf908e62c4b759ee68e273b1b06bbe42572a39e307c263e6d23d00c40fb",
+      "model.safetensors": "b55bdfc6c8ccc6a11aa3b8971474ba9b69ade8fbbf5f466808de1a7d8b3b1d2e",
+      "special_tokens_map.json": "63cd5b53789b3b5ae2c3d7aa377bcba1557ff0b41dc69ce07b94350ea32291c2",
+      "tokenizer.json": "3c566bf9b0f40915b9a140c13a8828ccd67372bf5341ffedae8d96cee435eb2a",
+      "tokenizer_config.json": "8b5dfbc516df7c4fc4c43cab0d29bd57e76856ce22f38ac26bb1fa3db158cd25",
+      "vocab.txt": "1ad4978b5dbe269dcc402a3c6eb71ceab21d712bca3b7d3b9994845e54cdcb39"
+    },
+    "verifier": {
+      "config.json": "1f7092ef468dc9f841f5bfbb9d60095b8057f40d9179c437a743d1aa044fe9d0",
+      "model.safetensors": "7b6ac5dbac2c1bad001f730b019d0e416ffdeb9e487a996fb36440323b605655",
+      "special_tokens_map.json": "63cd5b53789b3b5ae2c3d7aa377bcba1557ff0b41dc69ce07b94350ea32291c2",
+      "tokenizer.json": "dacfab652386ca05c69f0639e623c71754ae01e2a5d3c88ed16e86ba11ce9dc3",
+      "tokenizer_config.json": "8c335996b382be0daf5ca42ddf4a91efbecf76826ccf26c9e46dd4bb424ded96"
+    }
+  },
+  "original_search": {
+    "grounded": {
+      "correct": 17,
+      "n": 40,
+      "wilson95_percent": [
+        28.51,
+        57.8
+      ]
+    },
+    "correct_abstention": {
+      "correct": 31,
+      "n": 40,
+      "wilson95_percent": [
+        62.5,
+        87.68
+      ]
+    },
+    "answer_text_exact": 17,
+    "answered_positive": 26,
+    "statuses": {
+      "abstained": 44,
+      "answered": 33,
+      "error": 3
+    }
+  },
+  "paired_baseline": {
+    "grounded": {
+      "correct": 17,
+      "n": 40,
+      "wilson95_percent": [
+        28.51,
+        57.8
+      ]
+    },
+    "correct_abstention": {
+      "correct": 31,
+      "n": 40,
+      "wilson95_percent": [
+        62.5,
+        87.68
+      ]
+    },
+    "answer_text_exact": 17,
+    "answered_positive": 26,
+    "statuses": {
+      "abstained": 44,
+      "answered": 33,
+      "error": 3
+    }
+  },
+  "candidate": {
+    "grounded": {
+      "correct": 22,
+      "n": 40,
+      "wilson95_percent": [
+        39.83,
+        69.29
+      ]
+    },
+    "correct_abstention": {
+      "correct": 32,
+      "n": 40,
+      "wilson95_percent": [
+        65.24,
+        89.5
+      ]
+    },
+    "answer_text_exact": 23,
+    "answered_positive": 30,
+    "statuses": {
+      "abstained": 41,
+      "answered": 36,
+      "error": 3
+    }
+  },
+  "changes": {
+    "answerable": {
+      "gained": 6,
+      "lost": 1
+    },
+    "unanswerable": {
+      "gained": 2,
+      "lost": 1
+    }
+  },
+  "no_retrieval": 3,
+  "latency": {
+    "checked_korean_span": {
+      "median_ms": 1095.27,
+      "p95_ms": 1692.63
+    },
+    "joint_korean_span": {
+      "median_ms": 13287.48,
+      "p95_ms": 17010.53
+    },
+    "original_search": {
+      "median_ms": 879.74,
+      "p95_ms": 1274.2
+    }
+  },
+  "both_at_least_80": false,
+  "passes": false
+}
