@@ -137,7 +137,7 @@ async def run(args: argparse.Namespace) -> Row:
     previous = None
     times = {}
     async with generation(args) as model:
-        if args.dataset == "tydi" or args.round == "round-6":
+        if args.dataset == "tydi" or args.round in {"round-6", "round-7"}:
             # Keep a separate control before changing search. The paired reader
             # comparison below must still see exactly the same search results.
             original = await predict(base, retriever, panel["questions"])

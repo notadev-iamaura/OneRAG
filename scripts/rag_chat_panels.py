@@ -22,7 +22,9 @@ INDEXED_LOCK = LOCK.with_name("rag-chat-indexed-reserve.json")
 INDEXED_SHA = "49ff5b96f408a988bf69eb7a1a79739626a28bd0f5c53e2bf3e689073728c1fa"
 INDEXED_NEXT = LOCK.with_name("rag-chat-indexed-reserve-6.json")
 INDEXED_NEXT_SHA = "5c9c1e38ea880e3e5fd2c7b7bd9bf57981c672a63db817e94558d126c6dce069"
-INDEXED_ROUNDS = ("round-5", "round-6")
+ARCHIVED_LOCK = LOCK.with_name("rag-chat-archived-reserve.json")
+ARCHIVED_SHA = "1224ae1d6e25f82a318f111fa2986f908d596fba78445a01ff0fc6b945e45d5c"
+INDEXED_ROUNDS = ("round-5", "round-6", "round-7")
 
 
 def _klue(rows: list[Row], spec: Row) -> Row:
@@ -106,6 +108,8 @@ def rebuild(dataset: str, source: Path) -> Row:
 
 
 def reservation_sha(name: str) -> str:
+    if name == "round-7":
+        return ARCHIVED_SHA
     if name in INDEXED_ROUNDS:
         return INDEXED_SHA if name == "round-5" else INDEXED_NEXT_SHA
     return TYDI_RESERVE_SHA if name == "round-4" else MODEL_LOCK_SHA
@@ -133,7 +137,7 @@ def indexed_reservation(name: str = "round-5") -> Row:
         raise ValueError("Unrelated indexed evaluation reservation")
     if name == "round-5":
         return spec
-    if name != "round-6":
+    if name not in INDEXED_ROUNDS:
         raise ValueError("Unknown indexed evaluation")
     raw = INDEXED_NEXT.read_bytes()
     if td.sha(raw) != INDEXED_NEXT_SHA:
@@ -141,7 +145,15 @@ def indexed_reservation(name: str = "round-5") -> Row:
     latest: Row = json.loads(raw)
     if latest["parent_indexed_sha256"] != INDEXED_SHA:
         raise ValueError("Unrelated next indexed reservation")
-    return latest
+    if name == "round-6":
+        return latest
+    raw = ARCHIVED_LOCK.read_bytes()
+    if td.sha(raw) != ARCHIVED_SHA:
+        raise ValueError("Changed archived reservation")
+    archived: Row = json.loads(raw)
+    if archived["parent_next_sha256"] != INDEXED_NEXT_SHA:
+        raise ValueError("Unrelated archived reservation")
+    return archived
 
 
 def _round_spec(name: str, dataset: str) -> Row:

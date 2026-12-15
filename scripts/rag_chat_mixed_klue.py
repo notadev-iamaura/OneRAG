@@ -18,6 +18,7 @@ MIXED_SHA = "74367563b843e3798821dd01ee5c6b466c2235528edfa98a6e395a42e6c3b630"
 
 PRIOR_RANKINGS = panels.LOCK.with_name("rag-chat-prior-rankings.json")
 MIXED_RANKING = panels.LOCK.with_name("rag-chat-prior-rankings-4.json")
+ARCHIVED_RANKINGS = panels.LOCK.with_name("rag-chat-archived-rankings.json")
 
 
 def _check_prior_rankings(audit: Row, rankings: Row, sources: dict[str, str]) -> set[str]:
@@ -60,24 +61,63 @@ def _check_prior_rankings(audit: Row, rankings: Row, sources: dict[str, str]) ->
     return unused
 
 
+def _archived_sources(rows: list[Row], lock: Row) -> set[str]:
+    """Reconstruct the older corpora and remove all labelled and ranked articles."""
+    raw = ARCHIVED_RANKINGS.read_bytes()
+    if td.sha(raw) != lock["proof_sha256"]:
+        raise ValueError("Changed archived retrieval history")
+    history = json.loads(panels.MODEL_LOCK.read_bytes())["history"]
+    available: set[str] = set()
+    for key, source in json.loads(raw).items():
+        record = lock["prior_index"][key]
+        data = panels._klue(rows, source)
+        for part, hash_key in (("corpus", "article_sha256"), ("questions", "question_sha256")):
+            pinned = history[record["history"] + "/final." + part + ".json"]
+            if record[hash_key] != pinned or td.sha(td.encode(data[part])) != pinned:
+                raise ValueError("Historical panel differs from the registered inputs")
+        docs = set(source["documents"])
+        ranks = source["rankings"]
+        if (
+            len(docs) != 512
+            or len(ranks) != len(data["questions"])
+            or td.sha(td.encode(ranks)) != record["ordered_sha256"]
+            or any(not 0 < len(hit) == len(set(hit)) <= 8 or not set(hit) <= docs for hit in ranks)
+        ):
+            raise ValueError("Invalid archived retrieval history")
+        unused = docs - {y["source_id"] for y in data["labels"]} - {x for hit in ranks for x in hit}
+        if (
+            len(unused) != record["count"]
+            or td.sha(td.encode(sorted(unused))) != record["unreturned_sha256"]
+            or available.intersection(unused)
+        ):
+            raise ValueError("Changed archived article pool")
+        available.update(unused)
+    return available
+
+
 def _indexed_spec(rows: list[Row], earlier: Row, name: str) -> Row:
     first = panels.indexed_reservation()
     if first["parent_mixed_sha256"] != MIXED_SHA:
         raise ValueError("Unrelated KLUE reservation")
     lock = panels.indexed_reservation(name)
     sources = {row["guid"]: digest(row["context"])[:20] for row in rows}
-    rankings = json.loads(PRIOR_RANKINGS.read_bytes())
     omit = {v["id"] for v in earlier["wiki"]["documents"]}
-    if name == "round-6":
-        rankings["round-4"] = json.loads(MIXED_RANKING.read_bytes())
-        last = first["panels"]["round-5"]["klue"]
-        omit.update(last["klue"]["documents"])
-        omit.update(v["id"] for v in last["wiki"]["documents"])
-    unused = _check_prior_rankings(lock["prior_index"], rankings, sources) - omit
+    for previous in panels.INDEXED_ROUNDS[: panels.INDEXED_ROUNDS.index(name)]:
+        prior = panels.indexed_reservation(previous)["panels"][previous]["klue"]
+        omit.update(prior["klue"]["documents"])
+        omit.update(v["id"] for v in prior["wiki"]["documents"])
+    if name == "round-7":
+        omit.update(earlier["klue"]["documents"])
+        unused = _archived_sources(rows, lock) - omit
+    else:
+        rankings = json.loads(PRIOR_RANKINGS.read_bytes())
+        if name == "round-6":
+            rankings["round-4"] = json.loads(MIXED_RANKING.read_bytes())
+        unused = _check_prior_rankings(lock["prior_index"], rankings, sources) - omit
     spec: Row = lock["panels"][name]["klue"]
     chosen = {sources[q] for q in spec["klue"]["questions"]}
     if (
-        len(unused) != (501 if name == "round-6" else 436)
+        len(unused) != {"round-5": 436, "round-6": 501, "round-7": 286}[name]
         or len(chosen) != 80
         or not chosen.issubset(unused)
         or chosen != set(spec["klue"]["documents"])

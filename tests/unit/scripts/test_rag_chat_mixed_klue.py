@@ -162,3 +162,40 @@ def test_next_reservation_cannot_change_or_select_an_unknown_round(tmp_path, mon
     monkeypatch.setattr(panels, "INDEXED_NEXT_SHA", sha(path.read_bytes()))
     with pytest.raises(ValueError, match="Unrelated next"):
         panels.indexed_reservation("round-6")
+
+
+def test_archived_panel_excludes_every_previous_hit_and_all_earlier_questions():
+    lock = panels.indexed_reservation("round-7")
+    assert sha(encode(lock)) == panels.reservation_sha("round-7")
+    assert lock["parent_next_sha256"] == panels.reservation_sha("round-6")
+    assert panels._round_spec("round-7", "tydi")["documents_count"] == 3346
+    raw = mixed.ARCHIVED_RANKINGS.read_bytes()
+    assert sha(raw) == lock["proof_sha256"]
+    original = json.loads(raw)
+    spec = lock["panels"]["round-7"]["klue"]
+    selected = set(spec["klue"]["documents"])
+    assert len(selected) == 80
+    assert len(spec["wiki"]["documents"]) == 432
+    pool = set()
+    for key, archive in original.items():
+        hits = archive["rankings"]
+        assert sha(encode(hits)) == lock["prior_index"][key]["ordered_sha256"]
+        assert len(hits) == len(archive["questions"])
+        assert selected.isdisjoint(doc for ids in hits for doc in ids)
+        assert set(spec["klue"]["questions"]).isdisjoint(archive["questions"])
+        pool.update(archive["documents"])
+    assert selected <= pool
+    for name in ("round-5", "round-6"):
+        previous = panels.indexed_reservation(name)["panels"][name]["klue"]
+        assert selected.isdisjoint(previous["klue"]["documents"])
+        assert {x["id"] for x in spec["wiki"]["documents"]}.isdisjoint(
+            x["id"] for x in previous["wiki"]["documents"]
+        )
+
+
+def test_archived_ranking_is_verified_before_loading_source_text(tmp_path, monkeypatch):
+    path = tmp_path / "ranking.json"
+    path.write_bytes(b"{}")
+    monkeypatch.setattr(mixed, "ARCHIVED_RANKINGS", path)
+    with pytest.raises(ValueError, match="archived retrieval history"):
+        mixed._archived_sources([], panels.indexed_reservation("round-7"))
