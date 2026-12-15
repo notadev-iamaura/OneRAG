@@ -12,6 +12,8 @@ _DIRECTIONS = (
 )
 _PAIRS = [(re.compile(a), re.compile(b)) for a, b in _DIRECTIONS]
 _YEAR = re.compile(r"(?<!\d)(\d{4})\s*년")
+_HOURS = re.compile(r"(?<![가-힣0-9.,])([한두세네]|다섯|여섯|일곱|여덟|아홉|열|\d+)\s*시간")
+_NUMBERS = dict(zip("한 두 세 네 다섯 여섯 일곱 여덟 아홉 열".split(), range(1, 11), strict=True))
 _SUBJECT = re.compile(
     r"^\s*([가-힣A-Za-z]{3,})(?:에서|에서는|에서의|에게|으로부터|의|은|는|이|가)\s"
 )
@@ -20,6 +22,9 @@ _ALIAS = re.compile(r"[A-Z]{2,}|[가-힣]{2,}\s*[(（]")
 
 
 def incompatible(question: str, quote: str, title: str, body: str) -> bool:
+    hours = {str(_NUMBERS.get(t, t)) for t in _HOURS.findall(question)}
+    if hours and not hours.issubset(str(_NUMBERS.get(t, t)) for t in _HOURS.findall(quote)):
+        return True
     years = set(_YEAR.findall(question))
     if years and not years.issubset(_YEAR.findall(title + " " + body)):
         return True

@@ -16,6 +16,8 @@ from .korean_literal_choice import (
     confident,
     linked_year,
     locate,
+    predecessor,
+    quantitative_focus,
     shorter_match,
     supported_focus,
 )
@@ -24,7 +26,7 @@ from .korean_question_constraints import incompatible, missing_subject
 from .korean_span_reader import SpanAnswer
 
 Row = dict[str, Any]
-_LINE = re.compile(r".+?(?:[.?!。！？](?=\s|$)|다[.]|(?=\n|$))")
+_LINE = re.compile(r".+?(?:(?<!\b[A-Z])[.](?=\s|$)|[?!。！？](?=\s|$)|다[.]|(?=\n|$))")
 _RESPONSE = re.compile(r"\[([1-9][0-9]*)\][ \t]+([^\r\n]+)")
 _NAME = re.compile(r"명칭|이름|단체|기관|회사|어느|누구|제품|인물|제목")
 _COMPARISON = re.compile(
@@ -227,7 +229,7 @@ def _decode(question: str, refs: dict[str, Sentence], raw: str) -> tuple[Reading
 
 _AMOUNT_ANSWER = re.compile(
     r"(?:약\s*|연\s+|총\s+)?(?P<value>\d(?:[\d,.]*\d)?\s*(?:%포인트|%|퍼센트|(?:억|천만|백만|십만|만|천)?\s*원|달러))"
-    r"(?:\s*(?:이상|이하|미만|가량|정도)|짜리\s*[^,;]+)?"
+    r"(?:\s*(?:가량|정도)|짜리\s*[^,;]+)?"
 )
 _EVENT_PREFIX = re.compile(r"(?<![A-Za-z0-9_])[A-Z][A-Z0-9]{1,11}\s+(?:(?:국제|세계|전국)\s+)?$")
 _EVENT = re.compile(r"대회|대상|국제전|선수권|시상식|리그")
@@ -291,6 +293,8 @@ def _prefer_focus(question: str, item: Reading, generated: Row) -> bool:
 
 
 def focus(question: str, item: Reading, span: Row) -> Row:
+    if value := quantitative_focus(question, item, span):
+        return value
     body = item.document["content"]
     a, b = span["start"], span["end"]
     answer = span["answer"]
@@ -481,6 +485,12 @@ def resolve(
             return _finalize(question, item, year)
         if item.support <= 0 and (item.span.score <= 8 or item.span.answer != generated["answer"]):
             return None
+        if item.support <= -3:
+            # A shared literal can answer a nearby but different question. Require
+            # a named topic in the request to override a strong negative judgment.
+            title = "".join(item.document["title"].casefold().split())
+            if len(title) < 2 or title not in "".join(question.casefold().split()):
+                return None
         chosen = choose_extent(question, item, generated)
         item, chosen = _complete_list(question, readings[0], item, chosen)
     return _finalize(question, item, chosen)
@@ -500,6 +510,8 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
     readings = rerank(question, readings)
     if not question.strip():
         raise ValueError("Empty question")
+    if prior := predecessor(question, readings[0]):
+        return _finalize(question, readings[0], prior)
     if confident(question, readings[0]):
         return _finalize(question, readings[0], vars(readings[0].span))
     # No possible answer in this shortlist would satisfy the support gate.

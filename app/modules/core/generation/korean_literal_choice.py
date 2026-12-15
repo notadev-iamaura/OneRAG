@@ -16,7 +16,7 @@ INSTRUCTIONS = """한국어 문서에서 질문에 대한 짧은 정답 하나�
 질문의 주체, 대상, 관계, 시점, 비교 방향이 일치해야 한다. 질문이 전제를 바꿨거나 근거가 없다면 NONE만 출력한다. 관련된 다른 사실로 추측하지 않는다.
 답은 원문에 있는 연속된 최소 구절 하나다. 수치와 단위, 고유명사 전체는 보존하고 수식어, 조사, 따옴표, 문장 번호와 설명은 제외한다. 이유나 정의를 묻는 경우에는 의미가 완전한 핵심 구절만 뽑는다."""
 _DATE = re.compile(r"언제|연도|년도|어느\s*해|시기|날짜|몇\s*(?:년|월|일)")
-_COUNT = re.compile(r"얼마|몇\s*(?:명|개|위|곳|회|건|대|억|만|번)|비율|액수|[인명개]수는")
+_COUNT = re.compile(r"얼마|몇\s*(?:명|개|위|곳|회|건|대|억|만|번|종|마리)|비율|액수|[인명개]수는")
 _TIME_WORD = re.compile(r"\d|시대|세기|올해|지난|당시|이전|이후|작년|내년|월|무렵")
 _NUMBER = re.compile(r"\d|[한두세네]\s*(?:개|명|종|대)|천|억|만")
 _UNFINISHED = re.compile(r"(?:[가-힣](?:하는|되었던|하고|위해|라는|의|에서|적인))$")
@@ -26,6 +26,39 @@ _NEEDS_REVIEW = re.compile(
 )
 _SIMPLE = re.compile(r"[가-힣A-Za-z0-9]+(?:[.,]\d+)*%?(?:\s+[가-힣A-Za-z0-9]+){0,3}")
 _PREFIX = re.compile(r"^(?:정답|답변|답)\s*[:：]\s*")
+
+
+_PRIOR = re.compile(
+    r"^([가-힣]{2,12}?)(?:의)?\s+(?:직전|이전|전임)\s*"
+    r"(대통령|총리|대표|회장|사장|시장|감독|장관|의장|위원장|원장|총장)(?:은|는|이|가)?\s*누구"
+)
+
+
+def predecessor(question: str, first: Reading) -> Row | None:
+    """Require both names, the office and the direction of succession in the same sentence."""
+    query = _PRIOR.search(question)
+    span = first.span
+    if not query or first.support < 2 or span.score < 8:
+        return None
+    subject, role = query.groups()
+    if re.search(r"않|후보|예정|가능성|아니|거부|무산|실패", span.quote):
+        return None
+    name = span.answer.removesuffix("의")
+    if name == subject or len(name) < 2:
+        return None
+    start = span.start - span.quote_start
+    before, after = span.quote[:start], span.quote[start:]
+    if (
+        role not in span.quote
+        or span.quote.count("뒤를") != 1
+        or before.count(subject) != 1
+        or not re.search(re.escape(subject) + r"(?:으로|로|이|가|은|는)?[,\s]+$", before)
+        or not re.match(re.escape(name) + r"의\s+뒤를\s+이어\s+", after)
+        or not re.search(r"선출되|취임했|취임하|취임한|올랐|맡았|되었", after)
+        or not re.fullmatch(r"[가-힣]+(?:\s+[가-힣]+){0,2}", name)
+    ):
+        return None
+    return {**vars(span), "answer": name, "end": span.start + len(name)}
 
 
 def confident(question: str, first: Reading) -> bool:
@@ -46,7 +79,13 @@ def confident(question: str, first: Reading) -> bool:
     body = first.document["content"]
     return bool(
         len(span.answer) <= 40
-        and _SIMPLE.fullmatch(span.answer)
+        and (
+            _SIMPLE.fullmatch(span.answer)
+            or (
+                span.answer == first.document["title"]
+                and re.fullmatch(r"[가-힣]+ (?:[A-Z]\. ){1,3}[가-힣]+", span.answer)
+            )
+        )
         and not _UNFINISHED.search(span.answer)
         and not missing_subject(question, first.document["title"], body)
         and not _inside_identifier(body, span.start, span.end)
@@ -106,15 +145,105 @@ _DATE_RANGE = re.compile(
     r"((?:\d{4}년\s*)?(?:\d{1,2}월\s*)?\d{1,2}일)\s*부터\s*"
     r"(?:\d{4}년\s*)?(?:\d{1,2}월\s*)?\d{1,2}일\s*까지"
 )
-_BOUNDARY = re.compile(r"^(?:[을를이가]\s+|에서\s+|인\s+|\s+(?:이상|이하|정도|가량)$)")
+_BOUNDARY = re.compile(r"^(?:[을를이가]\s+|에서\s+|인\s+|\s+(?:정도|가량)$)")
 _EXPLAIN = re.compile(r"이유|까닭|왜\s|어떻게|무슨\s*뜻|어떤\s*의미|비교|차이|및|각각|동시에")
 _LOCATION = re.compile(r"어디|어딨|위치|소재지|어느\s*(?:나라|지역|도시)")
+
+
+_TIME_PREFIX = re.compile(r"(?:현행|현재|지난|오는)\s+")
+_ROLE_PREFIX = re.compile(r"(?:\w+\s+){0,2}\w+(?:위원|장|대표|이사|교수|감독)\s+")
+_PERSON = re.compile(r"누구|인물|사람|이름|성명|(?:한|던|할)\s*자는")
+_BOUNDED = re.compile(
+    r"(\d+(?:[.,]\d+)*\s*(?:%포인트|퍼센트|%|개월|년|명|만\s*원|원|건|종|개)\s*"
+    r"(?:이상|이하|미만|초과))(?=$|[\s,.!?。]|[으이인입을를은는에의만])"
+    r"(?:\s+(?:높은|낮은|많은|적은)\s+[가-힣]+)?"
+)
+_COUNTED = re.compile(
+    r"(\d+(?:,\d{3})*(?:만|억)?\s*(?:개|종|명|마리|건|곳))이?\s*(?:넘는|넘게|넘었다)"
+)
+_TALLY = re.compile(r"([1-9]\d*)대\s+([가-힣]{2,8})")
+
+
+def quantitative_focus(question: str, item: Reading, chosen: Row) -> Row | None:
+    """Keep inequality markers that change a number's meaning, within the cited clause."""
+    if not (_COUNT.search(question) or re.search(r"몇\s*(?:%|퍼센트|년)", question)) or re.search(
+        r"각각|비교|및|범위|부터|까지", question
+    ):
+        return None
+    answer = chosen["answer"]
+    start, end = chosen["start"], chosen["end"]
+    text = item.document["content"]
+    after = text[start : chosen["quote_end"]]
+    bounded = _BOUNDED.fullmatch(answer) or _BOUNDED.match(after)
+    if bounded and (
+        answer == bounded[0]
+        or (
+            bounded[1].startswith(answer)
+            and bounded[1][len(answer) :].strip() in {"이상", "이하", "초과", "미만"}
+        )
+    ):
+        end = start + bounded.end(1)
+    elif count := _COUNTED.match(after):
+        if answer not in {count[1], count[1] + "이"}:
+            return None
+        # Do not extend into a new clause or guess a missing comparison.
+        if not any(
+            p.start == start and p.answer == count[0] and p.score > 0
+            for p in (item.span, *item.alternatives)
+        ):
+            return None
+        end = start + count.end()
+    elif (
+        re.search(r"몇\s*개(?:인|일|입|였|[?？])", question)
+        and (tally := _TALLY.fullmatch(answer))
+        and not re.search(r"제$|\d$", text[max(0, start - 1) : start])
+        and tally[2] in {"과제", "목표", "항목", "원칙", "전략", "방안", "분야"}
+    ):
+        end = start + tally.end(1)
+    else:
+        return None
+    return {**chosen, "end": end, "answer": text[start:end]}
+
+
+def _corroborated_subphrase(question: str, item: Reading, generated: Row) -> Row | None:
+    """Only accept a shorter reading at the same occurrence with clear syntactic edges."""
+    span = item.span
+    if span.score <= 4 or not generated["start"] <= span.start < span.end <= generated["end"]:
+        return None
+    body = item.document["content"]
+    left = body[generated["start"] : span.start]
+    right = body[span.end : generated["end"]]
+    if not left and not right:
+        return None
+    if _PERSON.search(question) and not re.search(r"소속|직책|직함|직위|직급|몇\s*년", question):
+        # A name may be followed by a connective and the next person's name.
+        keep = bool(
+            (
+                not left
+                and re.fullmatch(r"(?:으로|로)\s+[가-힣A-Za-z ]+", right)
+                and re.match(r"보다", body[generated["end"] :])
+            )
+            or (not right and _ROLE_PREFIX.fullmatch(left))
+        )
+    elif _DATE.search(question):
+        keep = bool(
+            not right
+            and _TIME_PREFIX.fullmatch(left)
+            and re.fullmatch(r"\d+(?:년|개월|월|일)", span.answer)
+        )
+    else:
+        keep = not right and bool(re.search(r"\s등의\s+$", left)) and len(span.answer) >= 3
+    if not keep:
+        return None
+    return {**generated, "answer": span.answer, "start": span.start, "end": span.end}
 
 
 def shorter_match(question: str, item: Reading, generated: Row) -> Row | None:
     """Prefer a corroborated head noun to its explanation, keeping the generated occurrence."""
     if item.support <= 0 or _EXPLAIN.search(question):
         return None
+    if shorter := _corroborated_subphrase(question, item, generated):
+        return shorter
     text = generated["answer"]
     interval = _DATE_RANGE.fullmatch(text)
     end = 0
@@ -212,6 +341,8 @@ def linked_year(question: str, item: Reading, generated: Row) -> Row | None:
 
 def supported_focus(question: str, item: Reading) -> bool:
     """For a marginal passage, require multiple independent anchors around a strong literal."""
+    if _PRIOR.search(question) or _UNFINISHED.search(item.span.answer):
+        return False
     if item.support > 2:
         return True
     if item.support <= 1 or item.span.score <= 8:

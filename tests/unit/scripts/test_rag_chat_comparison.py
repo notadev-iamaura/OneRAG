@@ -75,3 +75,21 @@ def test_manifest_must_match_before_loading_data(monkeypatch, tmp_path):
     monkeypatch.setattr(panels, "MODEL_LOCK_SHA", "f" * 64)
     with pytest.raises(ValueError, match="reservation"):
         panels.rebuild_round("round-1", "klue", tmp_path / "never-read")
+
+
+@pytest.mark.parametrize("changed", ["corpus", "questions", "labels"])
+def test_prepared_inputs_require_the_entire_reserved_panel(monkeypatch, tmp_path, changed):
+    panel = {key: [{"id": "first"}, {"id": "second"}] for key in ("corpus", "questions", "labels")}
+    spec = {"fingerprint": td.sha(td.encode(panel))}
+    lock = tmp_path / "lock.json"
+    lock.write_bytes(td.encode({"panels": {"round-1": {"klue": spec}}}))
+    monkeypatch.setattr(panels, "MODEL_LOCK", lock)
+    monkeypatch.setattr(panels, "MODEL_LOCK_SHA", td.sha(lock.read_bytes()))
+    for key, value in panel.items():
+        (tmp_path / f"klue.{key}.json").write_bytes(td.encode(value))
+    assert panels.rebuild_round("round-1", "klue", None, prepared_dir=tmp_path) == panel
+    with pytest.raises(ValueError, match="exactly one"):
+        panels.rebuild_round("round-1", "klue", tmp_path / "file", prepared_dir=tmp_path)
+    (tmp_path / f"klue.{changed}.json").write_bytes(td.encode(panel[changed][::-1]))
+    with pytest.raises(ValueError, match="panel has changed"):
+        panels.rebuild_round("round-1", "klue", None, prepared_dir=tmp_path)

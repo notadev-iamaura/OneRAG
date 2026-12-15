@@ -98,13 +98,24 @@ def rebuild(dataset: str, source: Path) -> Row:
     return panel
 
 
-def rebuild_round(name: str, dataset: str, source: Path) -> Row:
-    """Reproduce a pre-registered train subset. Validation still requires three TyDi votes."""
+def rebuild_round(
+    name: str, dataset: str, source: Path | None, *, prepared_dir: Path | None = None
+) -> Row:
+    """Require the same locked content whether rebuilt from the table or loaded locally."""
+    if (source is None) == (prepared_dir is None):
+        raise ValueError("Provide exactly one table or prepared directory")
     raw = MODEL_LOCK.read_bytes()
     if td.sha(raw) != MODEL_LOCK_SHA:
         raise ValueError("The model comparison reservation has changed")
     spec = json.loads(raw)["panels"][name][dataset]
-    if dataset == "klue":
+    if prepared_dir is not None:
+        panel = {
+            key: json.loads((prepared_dir / f"{dataset}.{key}.json").read_bytes())
+            for key in ("corpus", "questions", "labels")
+        }
+    elif source is None:
+        raise ValueError("Missing source table")
+    elif dataset == "klue":
         panel = _klue(parquet_rows(source, td.TRAIN_SHA256), spec)
     else:
         rows = holdouts.rows_ko(source, spec["sha256"])

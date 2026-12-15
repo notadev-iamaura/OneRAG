@@ -160,6 +160,15 @@ class DynamicRuleManager:
                     utterance == keyword_normalized if whole_message
                     else keyword_normalized in query_normalized
                 )
+                if matches and rule_name == "out_of_scope" and not whole_message:
+                    # Ignore only the keyword within the configured compound.
+                    # A separate mention, even in the same query, must still match.
+                    remaining = query_normalized
+                    for compound in rule_config.get("excluded_compounds", {}).get(keyword, []):
+                        term = compound if case_sensitive else compound.lower()
+                        if keyword_normalized in term and term != keyword_normalized:
+                            remaining = remaining.replace(term, " ")
+                    matches = keyword_normalized in remaining
                 if matches:
                     logger.info(f"Rule matched: '{rule_name}' (keyword: '{keyword}')")
 

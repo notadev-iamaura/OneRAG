@@ -201,3 +201,129 @@ def test_overlapping_spacing_variants_remain_ambiguous():
     item = reading("가 가 가 가", "가")
     with pytest.raises(ValueError):
         locate("이름은?", prompt("이름은?", [item])[1], "가가가")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "body", "candidate", "literal", "answer"),
+    [
+        (
+            "수상자는 누구인가?",
+            "수상자는 엘리 J. 스미스다. 다음은 공연이다.",
+            "엘리 J. 스미스",
+            "엘리 J. 스미스",
+            "엘리 J. 스미스",
+        ),
+        (
+            "심사에 참여한 자는?",
+            "심사에는 심사위원장 이서준 교수가 참여했다.",
+            "이서준 교수",
+            "심사위원장 이서준 교수",
+            "이서준 교수",
+        ),
+        (
+            "인증한 도구는?",
+            "장갑, 가운 등의 보호 장비를 인증했다.",
+            "보호 장비",
+            "장갑, 가운 등의 보호 장비",
+            "보호 장비",
+        ),
+        ("접수 날짜는?", "접수는 오는 18일이다.", "18일", "오는 18일", "18일"),
+        ("현행 기간은 몇 년인가?", "현행 4년이다.", "4년", "현행 4년", "4년"),
+        (
+            "수수료는 얼마나 더 낮은가?",
+            "기존보다 12.5% 이상 낮은 요금이다.",
+            "12.5%",
+            "12.5% 이상 낮은 요금",
+            "12.5% 이상",
+        ),
+        ("최소 비율은 얼마인가?", "공급 비율은 15% 이상이다.", "15%", "15% 이상", "15% 이상"),
+        ("항목은 몇 개인가?", "올해 6대 항목을 정했다.", "올해", "6대 항목", "6"),
+        ("구매한 수량이 몇 개인가?", "작년에 6만 개를 구매했다.", "6만", "6만 개", "6만 개"),
+        (
+            "계획상 맡은 사람은 누구인가?",
+            "맡은 사람은 김하나로 홍성우보다 빠르다.",
+            "김하나",
+            "김하나로 홍성우",
+            "김하나",
+        ),
+        ("박람회의 개최일은 언제인가?", "오는 22일에서 23일로 바뀌었다.", "22일", "23일", "23일"),
+        (
+            "공원의 이름은 무엇인가?",
+            "국립 바다 공원이다.",
+            "공원",
+            "국립 바다 공원",
+            "국립 바다 공원",
+        ),
+    ],
+)
+async def test_source_boundaries_are_verified(question, body, candidate, literal, answer):
+    item = reading(body, candidate)
+    model = AsyncMock()
+    model.generate_text.return_value = literal
+    result = await read(model, question, [item])
+    assert result["answer"] == body[result["start"] : result["end"]] == answer
+    assert result["quote"] == body[result["quote_start"] : result["quote_end"]]
+    assert result["quote_start"] <= result["start"] < result["end"] <= result["quote_end"]
+
+
+@pytest.mark.asyncio
+async def test_do_not_truncate_a_corroborated_quantity_comparison():
+    body = "이 정원에는 4만 종이 넘는 식물이 있다."
+    item = reading(body, "4만 종이", score=24)
+    extra = reading(body, "4만 종이 넘는", score=16)
+    model = AsyncMock()
+    result = await read(model, "식물은 몇 종인가?", [replace(item, alternatives=(extra.span,))])
+    assert result["answer"] == "4만 종이 넘는"
+    assert result["end"] == extra.span.end
+    model.generate_text.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("literal", "expected"),
+    [("두 시간", True), ("2시간", True), ("12시간", False), ("두 번", False)],
+)
+async def test_explicit_travel_time_must_be_supported(literal, expected):
+    model = AsyncMock()
+    model.generate_text.return_value = "동부선"
+    train = reading(f"동부선은 {literal} 만에 도착한다.", "동부선")
+    result = await read(model, "두 시간 안에 도착하는 노선은?", [train])
+    assert bool(result) is expected
+
+
+@pytest.mark.asyncio
+async def test_strong_negative_support_needs_explicit_topic():
+    model = AsyncMock()
+    model.generate_text.return_value = "동문"
+    first = reading("입장은 동문에서 한다.", "동문", support=-5)
+    assert not await read(model, "체육 대회의 출입구는?", [first])
+    assert (await read(model, "박람회 출입구는?", [first]))["answer"] == "동문"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "body", "direct"),
+    [
+        ("한빛의 직전 대표는 누구인가?", "신임 대표 한빛은 길동의 뒤를 이어 취임했다.", True),
+        ("한빛 이전 대표는 누구인가?", "대표 한빛은 길동의 뒤를 이어 선출되었다.", True),
+        ("한빛 이전 대표는 누구인가?", "대표 한빛은 길동의 뒤를 이어 취임하지 않았다.", False),
+        ("한빛 이전 대표는 누구인가?", "대표 민철은 길동의 뒤를 이어 선출되었다.", False),
+        ("한빛 이전 감독은 누구인가?", "대표 한빛은 길동의 뒤를 이어 취임했다.", False),
+        ("한빛의 후임 대표는 누구인가?", "대표 한빛은 길동의 뒤를 이어 선출되었다.", False),
+    ],
+)
+async def test_succession_requires_the_requested_role_and_the_right_direction(
+    question, body, direct
+):
+    item = reading(body, "길동의")
+    model = AsyncMock()
+    model.generate_text.return_value = "NONE"
+    value = await read(model, question, [item])
+    if direct:
+        model.generate_text.assert_not_awaited()
+        assert value["answer"] == "길동"
+        assert body[value["start"] : value["end"]] == "길동"
+    else:
+        model.generate_text.assert_awaited_once()
+        assert value is None

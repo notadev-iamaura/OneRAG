@@ -72,6 +72,9 @@ def code_hash() -> str:
         "scripts/rag_growth_local.py",
         "app/api/services/source_contract.py",
         "app/api/services/chat_service.py",
+        "app/modules/core/routing/rule_manager.py",
+        "app/modules/core/routing/rule_based_router.py",
+        "app/config/routing_rules_v2.yaml",
         "app/modules/core/agent/extractive_reader.py",
         "app/modules/core/retrieval/retrievers/korean_hybrid_passage.py",
         "app/modules/core/retrieval/retrievers/local_span_retriever.py",
@@ -103,7 +106,7 @@ def latency(rows: list[Row]) -> Row:
 
 async def run(args: argparse.Namespace) -> Row:
     revision = code_hash()
-    panel = rebuild_round(args.round, args.dataset, args.source)
+    panel = rebuild_round(args.round, args.dataset, args.source, prepared_dir=args.prepared_dir)
     docs = panel["corpus"]
     base, candidate = profiles(args.dataset, args.reader_dir, args.verifier_dir, args.device)
     models = {"reader": model_files(args.reader_dir), "verifier": model_files(args.verifier_dir)}
@@ -167,7 +170,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", choices=("klue", "tydi"), required=True)
     parser.add_argument("--round", choices=("round-1", "round-2", "round-3"), required=True)
-    for key in ("source", "reader-dir", "verifier-dir", "model-file", "output"):
+    data = parser.add_mutually_exclusive_group(required=True)
+    data.add_argument("--source", type=Path, help="Pinned public table")
+    data.add_argument("--prepared-dir", type=Path, help="Previously reconstructed panel directory")
+    for key in ("reader-dir", "verifier-dir", "model-file", "output"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--embedding-dir", type=Path)
     parser.add_argument("--device", choices=("mps", "cpu", "cuda"), default="cpu")

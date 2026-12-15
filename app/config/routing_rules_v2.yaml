@@ -92,6 +92,9 @@ rules:
 
   # 범위 이탈 쿼리 차단
   out_of_scope:
+    # 법인명 안의 단어와 별도로 등장하는 주식 관련 질문을 구분한다.
+    excluded_compounds:
+      주식: [주식회사]
     keywords:
       ko:
         - 날씨
