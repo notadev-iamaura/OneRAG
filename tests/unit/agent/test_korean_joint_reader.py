@@ -34,6 +34,10 @@ def reading(body, answer, key="S1", support=3, score=12):
         {"sufficiency_threshold": 1},
         {"rescue_span_threshold": 2},
         {"implementation": "en_generative"},
+        {"mps_half": True},
+        {"mps_half": True, "device": "cuda"},
+        {"mps_half": "false", "device": "mps"},
+        {"mps_half": True, "device": "mps", "evidence_policy": "original"},
     ],
 )
 def test_joint_reader_has_separate_configuration(kwargs):
@@ -337,6 +341,68 @@ def test_multi_passage_support_stays_aligned_in_bounded_batches(monkeypatch):
     res = agent._joint_readings(profile(top_k=8), "행사는?", [r.document for r in values])
     assert res == values
     assert [len(c.args[1]) for c in support.scores.call_args_list] == [3, 3, 2]
+
+
+def test_half_precision_isolated_from_cached_full_precision(monkeypatch):
+    from app.modules.core.generation import passage_sufficiency, tydi_evidence_spans
+
+    qa = Mock(side_effect=lambda *_: Mock())
+    verifier = Mock(side_effect=lambda *_: Mock())
+    monkeypatch.setattr(tydi_evidence_spans, "KoreanEvidenceProposer", qa)
+    monkeypatch.setattr(passage_sufficiency, "PassageSufficiency", verifier)
+    agent._load_reader.cache_clear()
+    agent._load_sufficiency.cache_clear()
+    try:
+        default = profile(device="mps")
+        full_reader = agent._load_reader(default)
+        full_verifier = agent._load_sufficiency("/verifier", "mps")
+        half_reader = agent._load_reader(replace(default, mps_half=True))
+        half_verifier = agent._load_sufficiency("/verifier", "mps", True)
+        half_reader.model.half.assert_called_once_with()
+        half_verifier.model.half.assert_called_once_with()
+        full_reader.model.half.assert_not_called()
+        full_verifier.model.half.assert_not_called()
+        assert agent._load_reader(default) is full_reader
+        agent._load_sufficiency("/verifier", "mps").model.half.assert_not_called()
+    finally:
+        agent._load_reader.cache_clear()
+        agent._load_sufficiency.cache_clear()
+
+
+def test_late_windows_batched_by_original_position_and_keep_thresholds(monkeypatch):
+    items = [
+        reading("앞 문장. " * 70 + f"행사 {i}의 장소는 제주다.", "제주", f"S{i}")
+        for i in range(7)
+    ]
+    items[3] = replace(items[3], span=replace(items[3].span, score=4))
+    qa, verifier = Mock(), Mock()
+    qa.propose.return_value = [[item.span] for item in items]
+    verifier.scores.side_effect = [[-2, 1, 0], [-1, -1, 2], [0], [5, 1, 3], [7]]
+    monkeypatch.setattr(agent, "_load_reader", lambda *_: qa)
+    monkeypatch.setattr(agent, "_load_sufficiency", lambda *_: verifier)
+    docs = [item.document for item in items]
+    rows = agent._joint_readings(profile(top_k=8), "행사 장소는?", docs)
+    batches = [call.args[1] for call in verifier.scores.call_args_list]
+    assert [len(batch) for batch in batches] == [3, 3, 1, 3, 1]
+    windows = [d for batch in batches[3:] for d in batch]
+    assert [d["id"] for d in windows] == ["S0", "S2", "S4", "S6"]
+    assert all(d["content"].index("제주") == 245 for d in windows)
+    assert [x.support for x in rows] == [4, 1, 0, -1, 2, 2, 6]
+    assert [x.span for x in rows] == [x.span for x in items]
+    assert all(x.document["content"].startswith("앞 문장. " * 70) for x in rows)
+
+
+@pytest.mark.parametrize("bad", [[], [1, 2], [float("nan")], [float("inf")]])
+@pytest.mark.parametrize("late", [False, True])
+def test_invalid_verifier_output_never_admitted(monkeypatch, bad, late):
+    item = reading("공지 사항. " * 70 + "대회는 제주에서 열린다.", "제주")
+    qa, verifier = Mock(), Mock()
+    qa.propose.return_value = [[item.span]]
+    verifier.scores.side_effect = [[0], bad] if late else [bad]
+    monkeypatch.setattr(agent, "_load_reader", lambda *_: qa)
+    monkeypatch.setattr(agent, "_load_sufficiency", lambda *_: verifier)
+    with pytest.raises(ValueError, match="sufficiency scores"):
+        agent._joint_readings(profile(), "개최지는?", [item.document])
 
 
 @pytest.mark.parametrize(

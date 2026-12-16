@@ -19,6 +19,15 @@ def test_models_use_the_same_checkpoint_and_fixed_limits(dataset, depth, tmp_pat
     assert (old.top_k, new.top_k) == depth
     assert old.evidence_policy == "checked_korean_span"
     assert new.evidence_policy == "joint_korean_span"
+    assert not old.mps_half and not new.mps_half
+
+
+def test_half_precision_only_applies_to_mps_candidate(tmp_path):
+    with pytest.raises(ValueError, match="MPS"):
+        profiles("tydi", tmp_path, tmp_path, "cpu", mps_half=True)
+    old, new = profiles("klue", tmp_path, tmp_path, "mps", mps_half=True)
+    assert not ExtractiveReaderConfig(**old).mps_half
+    assert ExtractiveReaderConfig(**new).mps_half
 
 
 @pytest.mark.parametrize(

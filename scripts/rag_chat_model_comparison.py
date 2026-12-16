@@ -26,10 +26,12 @@ CANDIDATE = "joint_korean_span"
 
 
 def profiles(
-    dataset: str, reader_dir: Path, verifier_dir: Path, device: str, *, expand_articles: bool = False
+    dataset: str, reader_dir: Path, verifier_dir: Path, device: str, *, expand_articles: bool = False, mps_half: bool = False
 ) -> tuple[Row, Row]:
     if dataset not in ("klue", "tydi"):
         raise ValueError("Unsupported dataset")
+    if mps_half and device != "mps":
+        raise ValueError("Half precision requires MPS")
     common = {"device": device, "sufficiency_model_dir": str(verifier_dir.resolve())}
     reader = str(reader_dir.resolve())
     return (
@@ -47,6 +49,7 @@ def profiles(
             "top_k": 4 if dataset == "klue" and not expand_articles else 8,
             "expand_articles": dataset == "klue" and expand_articles,
             "evidence_policy": CANDIDATE,
+            "mps_half": mps_half,
         },
     )
 
@@ -138,7 +141,7 @@ async def run(args: argparse.Namespace) -> Row:
         panel = rebuild_round(args.round, args.dataset, args.source, prepared_dir=args.prepared_dir)
     docs = panel["corpus"]
     base, candidate = profiles(
-        args.dataset, args.reader_dir, args.verifier_dir, args.device, expand_articles=True
+        args.dataset, args.reader_dir, args.verifier_dir, args.device, expand_articles=True, mps_half=args.mps_half
     )
     models = {"reader": model_files(args.reader_dir), "verifier": model_files(args.verifier_dir)}
     retriever: Any
@@ -189,6 +192,7 @@ async def run(args: argparse.Namespace) -> Row:
         "dataset": args.dataset,
         "round": args.round,
         "device": args.device,
+        "candidate_encoder_precision": "float16" if candidate["mps_half"] else "float32",
         "annotation": "single" if args.dataset == "tydi" else "official",
         "policies": [BASELINE, CANDIDATE],
         "top_k": [base["top_k"], candidate["top_k"]],
@@ -221,12 +225,15 @@ def main() -> int:
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--embedding-dir", type=Path)
     parser.add_argument("--device", choices=("mps", "cpu", "cuda"), default="cpu")
+    parser.add_argument("--mps-half", action="store_true", help="Use FP16 only for the joint reader's MPS encoders")
     parser.add_argument("--details", type=Path, help="New private directory for per-case receipts")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--model-alias", required=True)
     parser.add_argument("--gguf-sha256", required=True)
     parser.set_defaults(backend="gguf")
     args = parser.parse_args()
+    if args.mps_half and args.device != "mps":
+        parser.error("--mps-half requires --device mps")
     if args.round == "round-4" and args.dataset != "tydi":
         parser.error("Only TyDi has an unused panel for round-4")
     if args.round == "mixed-4" or (args.round in INDEXED_ROUNDS and args.dataset == "klue"):

@@ -2,7 +2,7 @@
 
 import asyncio
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from math import isfinite
 from pathlib import Path
@@ -29,6 +29,7 @@ class ExtractiveReaderConfig:
     rescue_span_threshold: float = 4.0
     evidence_policy: str = "original"
     expand_articles: bool = False
+    mps_half: bool = False
 
     def __post_init__(self) -> None:
         if self.implementation not in {"generative", "en_generative", "ko_encoder", "ko_multi_passage", "en_encoder", "en_multi_passage"}:
@@ -36,6 +37,9 @@ class ExtractiveReaderConfig:
         max_docs = {"en_multi_passage": 6, "ko_multi_passage": 8}.get(self.implementation, 3)
         if self.evidence_policy == "joint_korean_span":
             max_docs = 8
+        if type(self.mps_half) is not bool or (self.mps_half and (
+                self.device != "mps" or self.evidence_policy != "joint_korean_span")):
+            raise ValueError("Half precision is only available for joint Korean evidence on MPS")
         if type(self.expand_articles) is not bool or (self.expand_articles and (
                 self.evidence_policy != "joint_korean_span" or self.top_k != 8)):
             raise ValueError("Article expansion requires joint Korean evidence and top_k=8")
@@ -92,7 +96,10 @@ class ExtractiveReaderConfig:
 def _load_reader(profile: ExtractiveReaderConfig) -> Any:
     if profile.evidence_policy == "joint_korean_span":
         from ..generation.tydi_evidence_spans import KoreanEvidenceProposer
-        return KoreanEvidenceProposer(profile.boundary_model_dir, profile.device)
+        proposer = KoreanEvidenceProposer(profile.boundary_model_dir, profile.device)
+        if profile.mps_half:
+            proposer.model.half()
+        return proposer
     if profile.implementation == "ko_multi_passage":
         from ..generation.korean_reranked_passage_reader import KoreanRerankedPassageReader
         assert profile.threshold is not None
@@ -115,9 +122,12 @@ _inference_lock = Lock()
 
 
 @lru_cache(maxsize=1)
-def _load_sufficiency(path: str, device: str) -> Any:
+def _load_sufficiency(path: str, device: str, mps_half: bool = False) -> Any:
     from ..generation.passage_sufficiency import PassageSufficiency
-    return PassageSufficiency(Path(path), device)
+    verifier = PassageSufficiency(Path(path), device)
+    if mps_half:
+        verifier.model.half()
+    return verifier
 
 
 def _select_passage(profile: ExtractiveReaderConfig, question: str,
@@ -242,40 +252,40 @@ def _require_local_client(model: Any) -> None:
         raise ValueError("Verified Korean evidence requires the local client that checks completion status")
 
 
+def _support_scores(verifier: Any, question: str, docs: list[dict[str, Any]]) -> list[float]:
+    """The verifier expands each passage into two sequences. Keep batches bounded."""
+    scores: list[float] = []
+    for start in range(0, len(docs), 3):
+        batch = docs[start:start + 3]
+        values = verifier.scores(question, batch)
+        if len(values) != len(batch) or not all(isfinite(value) for value in values):
+            raise ValueError("Invalid passage sufficiency scores")
+        scores.extend(values)
+    return scores
+
+
 def _joint_readings(profile: ExtractiveReaderConfig, question: str,
                     documents: list[dict[str, Any]]) -> list[Reading]:
     with _inference_lock:
-        verifier = _load_sufficiency(profile.sufficiency_model_dir, profile.device)
-        # The verifier expands each passage into two sequences. Cap the
-        # microbatch at the existing three-passage reader's maximum.
-        scores: list[float] = []
-        for start in range(0, len(documents), 3):
-            batch = documents[start:start + 3]
-            values = verifier.scores(question, batch)
-            if len(values) != len(batch):
-                raise ValueError("Missing passage sufficiency scores")
-            scores.extend(values)
+        verifier = _load_sufficiency(profile.sufficiency_model_dir, profile.device, profile.mps_half)
+        scores = _support_scores(verifier, question, documents)
         groups = _load_reader(profile).propose(question, documents, limit=8)
         readings = []
+        late = []
+        windows = []
         for doc, pool, score in zip(documents, groups, scores, strict=True):
             if not pool:
                 raise ValueError("Missing Korean span proposals")
-            readings.append(Reading(doc, pool[0], score, tuple(pool[1:])))
-        # The full verifier sees a prefix only. Recheck a short window around
-        # strong late proposals while keeping all offsets in the original text.
-        from dataclasses import replace
-
-        for i, item in enumerate(readings):
-            span = item.span
-            if item.support > 0 or span.score <= 4 or span.start <= 245:
-                continue
-            text = item.document["content"]
-            window = text[span.start - 245:span.end + 135]
-            local, = verifier.scores(question, [{**item.document, "content": window}])
-            if not isfinite(local):
-                raise ValueError("Invalid local support score")
+            span = pool[0]
+            readings.append(Reading(doc, span, score, tuple(pool[1:])))
+            # Only recheck strong proposals outside the full verifier's prefix.
+            if score <= 0 and span.score > 4 and span.start > 245:
+                late.append(len(readings) - 1)
+                windows.append({**doc, "content": doc["content"][span.start - 245:span.end + 135]})
+        # Preserve the original document, offsets and ordering even for sparse matches.
+        for i, local in zip(late, _support_scores(verifier, question, windows), strict=True):
             if local > 1:
-                readings[i] = replace(item, support=local - 1)
+                readings[i] = replace(readings[i], support=local - 1)
     return readings
 
 
