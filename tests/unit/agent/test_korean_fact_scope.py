@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.modules.core.generation.korean_calendar_evidence import term_start
+from app.modules.core.generation.korean_definition_evidence import unit_definition
 from app.modules.core.generation.korean_fact_scope import unsupported_scope
 from app.modules.core.generation.korean_joint_reader import (
     Reading,
@@ -123,6 +124,128 @@ def test_day_endpoint_must_retain_its_unit_and_an_independent_boundary(question,
     assert row["quote"] == item.document["content"]
     assert literal("예약은 언제부터 언제까지인가?", item, long)["answer"] == long
     assert literal(question, replace(item, alternatives=()), long)["answer"] == long
+
+
+@pytest.mark.parametrize(
+    ("q", "body", "answer", "insufficient"),
+    [
+        ("기금을 내겠다고 말한 사람은?", "하늘은 지역 연구원이다.", "하늘", True),
+        ("기금을 내겠다고 말한 사람은?", "하늘은 기금을 내겠다고 밝혔다.", "하늘", False),
+        ("가람시 시장은 누구인가?", "다온 도지사가 참석했다.", "다온", True),
+        ("가람시 시장은 누구인가?", "다온 시장이 참석했다.", "다온", False),
+        ("새봄을 상징하는 색은?", "새봄의 로고는 초록색으로 그렸다.", "초록색", True),
+        ("새봄의 로고를 상징하는 색은?", "새봄의 로고는 초록색으로 그렸다.", "초록색", False),
+        ("직원이 받은 수수료는?", "이체 수수료는 100원이다.", "100원", True),
+        ("직원이 받은 수수료는?", "직원에게 수수료 100원을 지급했다.", "100원", False),
+        ("초대 정부는 누구인가?", "가람 정부를 수립했다.", "가람 정부", True),
+    ],
+)
+def test_requested_role_and_predicate_must_match(q, body, answer, insufficient):
+    assert unsupported_scope(q, answer, body, body.index(answer), "소식") is insufficient
+
+
+def test_day_of_month_and_weekday_are_not_interchangeable():
+    item = sample("신청은 18일(금)까지 받는다.", "18일", "18일(금)")
+    assert literal("신청 마감 날은 며칠인가?", item, "18일(금)")["answer"] == "18일"
+    assert literal("신청은 며칠 동안 받나?", item, "18일(금)")["answer"] == "18일(금)"
+    week = sample("행사는 9월 12일부터 14일까지 열린다.", "9월 12일")
+    row = literal("행사가 열리는 날은 며칠부터인가?", week, "9월 12일부터")
+    assert row["answer"] == "12일"
+    assert row["start"] == week.document["content"].index("12일")
+    assert row["quote"] == week.document["content"]
+    assert (
+        literal("행사가 열리는 날은 몇 월 며칠부터인가?", week, "9월 12일부터")["answer"]
+        == "9월 12일부터"
+    )
+
+
+def test_requested_count_and_full_geographic_unit():
+    item = sample("올해 대회에는 18개국이 참가했다.", "18개국", "18개")
+    assert literal("대회에 참가한 국가 수는?", item, "18개국")["answer"] == "18개"
+    assert literal("대회에 참가한 나라는 몇 개국인가?", item, "18개국")["answer"] == "18개국"
+
+
+def test_joint_subject_outweighs_a_single_actor_with_identical_wording():
+    first = "다온은 구름과 협력해 푸른팀의 우승에 기여했다."
+    second = "다온은 푸른팀이 우승하도록 도왔다."
+    body = first + " " + second
+    item = sample(body, "푸른팀")
+    a = body.rindex("푸른팀")
+    item = replace(item, span=_cited_span(body, 0, "p", a, a + 3, 14))
+    q = "다온과 구름은 누가 우승하도록 도왔나?"
+    refs = prompt(q, [item])[1]
+    row = resolve(q, [item], refs, "[2] 푸른팀")
+    assert row["quote"] == first
+    assert resolve(q.replace("구름", "하늘"), [item], refs, "[2] 푸른팀")["quote"] == second
+
+
+def test_round_trip_destination_has_to_be_the_explicit_origin():
+    body = "봄역, 가을역에서 각각 출발해 모두 출발지로 돌아오는 노선이다."
+    item = sample(body, "가을역")
+    row = literal("가을역에서 출발하는 노선의 도착지는 어디인가?", item, "출발지로 돌아오는")
+    assert row["answer"] == "가을역" and row["start"] == body.index("가을역")
+    assert (
+        literal("겨울역에서 출발하는 노선의 도착지는 어디인가?", item, "출발지로 돌아오는")[
+            "answer"
+        ]
+        == "출발지로 돌아오는"
+    )
+
+
+def test_subjects_keep_internal_parentheses_but_drop_a_trailing_translation():
+    names = "다온(Daon)과 하늘"
+    both = names + "(Haneul)"
+    item = sample(both + "이 함께 썼다.", names, both)
+    assert literal("책은 누가 썼나?", item, both)["answer"] == names
+    assert literal("누가 썼나? 영문 표기 포함", item, both)["answer"] == both
+
+
+def test_two_attested_headwords_and_a_matching_definition():
+    phrase = "인쇄 전에 원고의 오탈자를 찾는 작업"
+    pair = "교정(Proofreading) 또는 교열"
+    item = sample(pair + "은 " + phrase + "을 뜻한다.", "교정", pair, "교열", title="교정")
+    assert literal(phrase + "을 무엇이라고 하나요?", item, "교정")["answer"] == "교열"
+    assert literal("어떤 작업을 무엇이라고 하나요?", item, "교정")["answer"] == "교정"
+
+
+def test_complete_category_requires_a_supported_span_and_a_named_topic():
+    base = "방목과 목축"
+    whole = base + "을 생활의 기반으로 하는 사회"
+    item = sample("방목사회는 " + whole + "이다.", base, whole, title="방목사회")
+    assert literal("방목 생활이란?", item, base)["answer"] == whole
+    assert literal("정착 생활이란?", item, base)["answer"] == base
+
+
+def test_defining_passage_is_preferred_only_with_a_second_independent_unit():
+    q = "길이의 SI 단위는 무엇인가?"
+    a = sample("길이의 SI 단위는 미터이고 기호는 m이다.", "미터", title="길이")
+    b = sample(
+        "길이의 SI 단위는 미터로 1 미터는 100 센티미터이다.", "미터로", title="길이", key="b"
+    )
+    item, row = unit_definition(q, [a, b])
+    assert item == b and row["answer"] == "미터"
+    assert b.document["content"][row["start"] : row["end"]] == row["answer"]
+    assert unit_definition(q, [b]) is None
+    other = sample("거리의 단위는 미터다.", "미터", title="거리")
+    assert unit_definition(q, [other, b]) is None
+
+
+def test_same_length_at_an_explicit_upper_bound_requires_the_same_unit_and_topic():
+    body = "가든역에서 9㎞였다. 가든역에서 4~9㎞ 구간이 허용된다."
+    item = sample(body, "9㎞", "4~9㎞")
+    q = "가든역에서 허용 거리는 최대 몇 km까지인가?"
+    row = literal(q, item, "9㎞")
+    assert row["start"] == body.rindex("9㎞")
+    assert row["quote"] == body.split(". ")[1]
+    assert literal(q.replace("km", "cm"), item, "9㎞") is None
+    assert literal(q.replace("최대", "최소"), item, "9㎞") is None
+
+
+def test_official_position_includes_attested_original_script_only_for_an_office():
+    full = "도서관장(圖書館長)"
+    item = sample("그의 직책은 " + full + "이었다.", "도서관장", full)
+    assert literal("그의 직책은?", item, "도서관장")["answer"] == full
+    assert literal("그의 직책을 한글로 적으면?", item, "도서관장")["answer"] == "도서관장"
 
 
 def test_adjacent_repeat_requires_a_named_owner_and_retains_the_original_claim():

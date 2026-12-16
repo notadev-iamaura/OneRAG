@@ -1,6 +1,7 @@
 """Conservative checks on geographic, temporal and relational scope in a quotation."""
 
 import re
+import unicodedata
 
 from .korean_calendar_evidence import lifespan_year
 
@@ -23,6 +24,18 @@ _VALUE_REQUEST = re.compile(
 _COMPARATIVE = re.compile(
     r"보다(?:는)?\s*[^.!?。]{0,24}(?:길|짧|높|낮|넓|좁|깊|얕|크|작|빠르|느리|무겁|가볍)"
 )
+
+
+def distance_bound(question: str, answer: str) -> tuple[str, bool, int] | None:
+    """Compare only explicit units. Keep the emitted text and its offsets untouched."""
+    request = re.search(
+        r"(최대|최소|가장\s*먼)\s*몇\s*(㎞|km|㎝|cm|m)(?![A-Za-z/²³])", question, re.I
+    )
+    value = re.fullmatch(r"(\d{1,7})\s*(㎞|km|㎝|cm|m)", answer, re.I)
+    if not request or not value or re.search(r"최대.*최소|최소.*최대", question):
+        return None
+    units = [unicodedata.normalize("NFKC", text).lower() for text in (request[2], value[2])]
+    return request[1], units[0] == units[1], request.start()
 
 
 def _comparison_without_value(question: str, answer: str) -> bool:
@@ -59,6 +72,44 @@ def _different_event(
 ) -> bool:
     if re.search(r"각각|비교|차이|이전에는|처음에는|어머니의|아버지의", question):
         return False
+    # A biographical lead alone does not attribute a particular remark.
+    if (
+        re.search(
+            r"(?:겠다고|라고|하자고|한다고|했다고)\s*(?:발언한|말한|주장한|밝힌|제안한)", question
+        )
+        and re.search(r"누구|사람|인물|발언자", question)
+        and not re.search(
+            r"말했|말한|발언|주장|제안|밝혔|밝힌|전했|강조|지적|설명|고\s*했|라고|[“”\"]", quote
+        )
+    ):
+        return True
+    # Adjacent job titles are not interchangeable, even for the same individual.
+    office = r"(대통령|총리|주석|국왕|황제|시장|도지사|의장|회장)"
+    requested = re.search(office + r"[은는이가]?\s*누구", question)
+    stated = re.match(r"\s+" + office + r"(?:[은는이가의]|[,.\s])", after)
+    if requested and stated and requested[1] != stated[1] and requested[1] not in quote:
+        return True
+    if (
+        re.search(r"(?:제\s*\d+대|초대)\s*(?:중앙\s*)?정부[는은이가]?\s*누구", question)
+        and answer.endswith("정부")
+        and re.match(r"[을를]\s*(?:수립|설치|구성)", after)
+    ):
+        return True
+    if (
+        re.search(
+            r"[이가]\s*(?:받은|수령한|수취한)\s+[^?]{0,12}(?:요금|수수료|보수|급여)", question
+        )
+        and re.search(r"요금|수수료|보수|급여", quote)
+        and not re.search(r"받|수령|수취|징수|지급|지불|납부|지출|에게", quote)
+    ):
+        return True
+    if (
+        re.search(r"상징하는\s*(?:색|색상|색깔)|상징색", question)
+        and not re.search(r"국기|깃발|로고|문장|상징물", question)
+        and re.search(r"국기|깃발|로고|문양", title + " " + quote)
+        and not re.search(r"상징|대표색|대표하는|의미", quote)
+    ):
+        return True
     if (
         re.search(
             r"의\s*(?:아들|딸|자녀|장남|장녀)(?:은|는|이|가|의 이름은)\s*(?:누구|무엇|[?？])",
@@ -143,6 +194,11 @@ def _limited_example(question: str, quote: str, title: str, after: str) -> bool:
 
 def unsupported_scope(question: str, answer: str, quote: str, start: int, title: str) -> bool:
     """Check whether the selected mention covers the requested population and relation."""
+    distance = distance_bound(question, answer)
+    if distance and (
+        not distance[1] or (distance[0] == "최소" and re.search(r"\d\s*[~∼–]\s*$", quote[:start]))
+    ):
+        return True
     concept = re.fullmatch(
         r"\s*([가-힣 ]{2,35}?)(?:이란|란)\s*무엇(?:인가요?|입니까)?\s*[?？]?\s*", question
     )

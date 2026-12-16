@@ -23,6 +23,38 @@ def reading(body, answer, source="A", *, score=11, support=5):
     return Reading({"title": "문화센터", "id": source, "content": body}, span, support)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reply", "expected"), [("2009년", "2009년"), ("NONE", None), ("1993년", None)]
+)
+async def test_verify_unseen_close_proposal_once_without_disclosing_the_answer(reply, expected):
+    q = "가람센터는 언제 이전했나요?"
+    lead = "가람센터는 1993년에 문을 열었다. "
+    filler = "가람센터는 언제 이전했나요? " * 90
+    body = lead + filler + "가람센터는 2009년에 이전했다."
+    top = reading(body, "1993년", score=-4)
+    alt = reading(body, "2009년", score=-5)
+    item = replace(top, alternatives=(alt.span,))
+    m = AsyncMock()
+    m.generate_text.side_effect = ["NONE", reply]
+    row = await read(m, q, [item])
+    assert (row["answer"] if row else None) == expected
+    assert m.generate_text.await_count == 2
+    a, b = m.generate_text.await_args_list
+    assert "2009년" not in a.kwargs["prompt"]
+    assert b.kwargs["prompt"].count("2009년") == 1
+    if row:
+        assert row["start"] == body.index("2009년") and row["quote"].endswith("이전했다.")
+    for other in (
+        replace(item, support=1),
+        replace(item, alternatives=(replace(alt.span, score=-15),)),
+    ):
+        m = AsyncMock()
+        m.generate_text.return_value = "NONE"
+        assert await read(m, q, [other]) is None
+        m.generate_text.assert_awaited_once()
+
+
 @pytest.mark.parametrize("count", [1, 2, 3])
 def test_long_input_is_bounded_and_preserves_real_offsets_in_every_document(count):
     data = []

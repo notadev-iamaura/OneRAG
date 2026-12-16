@@ -95,6 +95,7 @@ def code_hash() -> str:
     ]
     for name in (
         "korean_calendar_evidence",
+        "korean_definition_evidence",
         "korean_joint_reader",
         "korean_literal_choice",
         "tydi_evidence_spans",

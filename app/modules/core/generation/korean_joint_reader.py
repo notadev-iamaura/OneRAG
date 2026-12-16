@@ -19,6 +19,7 @@ from .korean_calendar_evidence import (
     wrong_period_count,
 )
 from .korean_corroborated_evidence import _verified, select_supported_extent
+from .korean_definition_evidence import complete_definition, unit_definition
 from .korean_evidence_safety import _inside_identifier, safe_extent, safe_mention
 from .korean_fact_scope import unsupported_scope
 from .korean_literal_choice import (
@@ -53,7 +54,6 @@ from .korean_source_focus import (
     asked_extent,
     attributed_repeat,
     biographical_date,
-    complete_definition,
     different_designator,
     direct_definition,
     graduation_record,
@@ -972,6 +972,32 @@ async def _ask(
     return locate(question, refs, raw), refs
 
 
+def _unseen_proposal(question: str, item: Reading, refs: dict[str, Sentence]) -> Reading | None:
+    """Find a close second reading hidden by the single-article prompt budget."""
+    if (
+        item.support < 3
+        or item.span.score > 0
+        or not item.alternatives
+        or len(item.document["content"].encode()) <= _PASSAGE_BYTES
+        or missing_subject(question, item.document["title"], item.document["content"])
+        or _remaining_share(question)
+    ):
+        return None
+    for s in item.alternatives:
+        if (
+            item.span.score - s.score <= 3
+            and len(s.answer) <= 64
+            and s.answer not in question
+            and has_query_anchors(question, s.quote)
+            and not any(
+                row.start <= s.start and s.end <= row.start + len(row.text) for row in refs.values()
+            )
+        ):
+            rest = tuple(alt for alt in item.alternatives if alt is not s)
+            return Reading(item.document, s, item.support, (item.span, *rest))
+    return None
+
+
 async def read(model: Any, question: str, readings: list[Reading]) -> Row | None:
     all_readings = readings
     readings = rerank(question, readings)
@@ -1008,6 +1034,8 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
         return _finalize(question, first, start, keep_position=True)
     if heading := named_heading(question, first):
         return _finalize(question, first, heading)
+    if definition := unit_definition(question, readings):
+        return _finalize(question, *definition, keep_position=True)
     agreed = agreed_source(question, readings)
     if not _remaining_share(question) and confident(question, first, tuple(readings[1:])):
         if agreed:
@@ -1023,6 +1051,15 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
         return None
     literal, refs = await _ask(model, question, readings)
     answer = resolve(question, readings, refs, literal)
+    if answer is None and literal == "NONE" and len(readings) == 1:
+        # One blind retry. Do not show the suggestion, accept a different
+        # mention, or override a veto on an answer the model actually gave.
+        if alt := _unseen_proposal(question, first, refs):
+            confirmation, nearby = await _ask(model, question, [alt])
+            if confirmation != "NONE":
+                checked = resolve(question, [alt], nearby, confirmation)
+                if checked and (checked["start"], checked["end"]) == (alt.span.start, alt.span.end):
+                    return checked
     if answer and (record := named_birth_record(question, answer, readings)):
         return _finalize(question, *record, keep_position=True) or answer
     if (

@@ -205,6 +205,31 @@ _INTERVAL = re.compile(rf"(?<!\d)({_DAY_PART})\s*부터\s*({_DAY_PART})\s*까지
 
 def date_endpoint(question: str, item: Reading, row: Row) -> Row:
     """Isolate the requested endpoint of one explicit interval without moving the citation."""
+    # A weekday in parentheses annotates a date. A request for the day
+    # of the month does not ask for the weekday or the number of days.
+    if (
+        item.support > 0
+        and re.search(r"(?:날[은이]|일자[는가]|날짜[는가])\s*며칠", question)
+        and not re.search(r"몇\s*월|요일|기간|며칠간|일수|각각|부터.*까지", question)
+    ):
+        day = re.fullmatch(
+            r"(?:(?:1[0-2]|0?[1-9])월\s*)?((?:3[01]|[12]\d|0?[1-9])일)(?:\([월화수목금토일](?:요일)?\))?(부터|까지)?",
+            row["answer"],
+        )
+        if day and (not day[2] or "며칠" + day[2] in question):
+            a, b = row["start"] + day.start(1), row["start"] + day.end(1)
+            proposed = any(
+                s.start == a and s.end == b and s.score > 4 for s in (item.span, *item.alternatives)
+            )
+            intervals = list(_INTERVAL.finditer(row["quote"]))
+            endpoint = (
+                day[2]
+                and len(intervals) == 1
+                and intervals[0].span(1 if day[2] == "부터" else 2)
+                == (row["start"] - row["quote_start"], b - row["quote_start"])
+            )
+            if proposed or endpoint:
+                return {**row, "start": a, "end": b, "answer": day[1]}
     # A single date with an attached endpoint particle also answers
     # a request for a day. A duration or a two-ended question does not.
     if item.support > 0 and item.span.score > 4:

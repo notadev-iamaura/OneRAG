@@ -5,6 +5,9 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from .korean_adjudication import _sentences
+from .korean_fact_scope import distance_bound
+
 if TYPE_CHECKING:
     from .korean_joint_reader import Reading, Row
 
@@ -209,10 +212,83 @@ _DATE_TIME = re.compile(
 _COUNT_NOUN = re.compile(r"(\d+(?:,\d{3})*(?:만|억)?\s*(?:개|명|곳|건|종|대))\s+([가-힣]{2,12})")
 
 
+def _joint_attribution(question: str, item: Reading, row: Row) -> Row | None:
+    """A joint action must name both actors, even when the same object recurs later."""
+    pair = re.match(r"^([가-힣]{2,12})[와과]\s+([가-힣]{2,12})[은는이가]\s+", question)
+    if (
+        not pair
+        or pair[1] == pair[2]
+        or all(w in row["quote"] for w in pair.groups())
+        or re.search(r"\d|각각|이전|이후|올해|작년|최근|처음|마지막|비교|차이|아닌", question)
+        or not re.fullmatch(r"[가-힣A-Za-z]{2,16}(?: [가-힣A-Za-z]{1,16}){0,4}", row["answer"])
+    ):
+        return None
+    anchors = re.findall(
+        r"우승|승리|진출|수상|발표|설립|창립|발명|개발|제작|집필|창업", question[pair.end() :]
+    )
+    if not anchors:
+        return None
+    found = []
+    for left, text in _sentences(item.document["content"][:3600]):
+        if text.count(row["answer"]) != 1 or len(text) > 300 or _NEGATED.search(text):
+            continue
+        before, _, _ = text.partition(row["answer"])
+        if (
+            all(
+                re.search(r"(?<!\w)" + person + r"[은는이가과와]?\s", before)
+                for person in pair.groups()
+            )
+            and re.search(r"협력|함께|합작|공동|힘을\s*합|협업", before)
+            and all(anchor in text for anchor in anchors)
+            and not re.search(r"실패|무관|각각|반면|취소|않은|못한", text)
+        ):
+            a = left + len(before)
+            found.append(
+                {
+                    **row,
+                    "start": a,
+                    "end": a + len(row["answer"]),
+                    "quote": text,
+                    "quote_start": left,
+                    "quote_end": left + len(text),
+                }
+            )
+    return found[0] if len(found) == 1 else None
+
+
+def _upper_bound(question: str, item: Reading, row: Row) -> Row | None:
+    """Prefer a range that explicitly establishes the requested maximum distance."""
+    metric = distance_bound(question, row["answer"])
+    if not metric or not metric[1] or re.search(r"\d|최소|이전|제외|비교|평균", question):
+        return None
+    candidates = []
+    for s in item.alternatives:
+        interval = re.fullmatch(r"(\d{1,7})\s*[~∼–]\s*(\d{1,7})\s*[^\d\s]+", s.answer)
+        if (
+            interval
+            and int(interval[1]) < int(interval[2])
+            and s.answer[interval.start(2) :] == row["answer"]
+            and s.score > 4
+            and not _NEGATED.search(s.quote)
+            and not re.search(r"초과|이상|미만|예외|예상|연장", s.quote)
+            and any(
+                term in s.quote for term in re.findall(r"(?=([가-힣]{3}))", question[: metric[2]])
+            )
+        ):
+            candidates.append(
+                {**vars(s), "start": s.end - len(row["answer"]), "answer": row["answer"]}
+            )
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def attributed_repeat(question: str, item: Reading, row: Row) -> Row | None:
     """Keep both statements when an immediate repetition names the owner of a claim."""
     answer = row["answer"]
     proposal = item.span
+    if item.support > 1 and (joint := _joint_attribution(question, item, row)):
+        return joint
+    if item.support > 1 and (bound := _upper_bound(question, item, row)):
+        return bound
     if (
         item.support > 2
         and proposal.score > 8
@@ -284,38 +360,6 @@ def attributed_repeat(question: str, item: Reading, row: Row) -> Row | None:
         "quote_start": proposal.quote_start,
         "quote_end": proposal.quote_end,
     }
-
-
-def complete_definition(question: str, item: Reading, row: Row) -> Row | None:
-    """Preserve a directly attached defining clause on an independently located term."""
-    span = item.span
-    name = item.document["title"]
-    if (
-        item.support <= 0
-        or span.score <= 4
-        or not name
-        or len(name) < 2
-        or not re.fullmatch(
-            re.escape(name) + r"(?:이란|란|이란\s*것은)\s*(?:무엇(?:인가요?|입니까)?)?[?？]?",
-            question.strip(),
-        )
-        or span.start != row["start"]
-        or span.end > row["quote_end"]
-        or not row["quote"].lstrip().startswith(name)
-        or not span.answer.startswith(row["answer"])
-        or not re.match(
-            r"(?:으)?로서,\s*(?:특히|주로|구체적으로)\s+", span.answer[len(row["answer"]) :]
-        )
-        or not re.match(r"이다[.。]", item.document["content"][span.end :])
-        or _NEGATED.search(span.answer)
-        or re.search(r"[.\n!?。]|아니라|그러나|반면|다만", span.answer)
-        or not any(
-            alt.start == row["start"] and alt.end == row["end"] and alt.score > 3
-            for alt in item.alternatives
-        )
-    ):
-        return None
-    return {**row, "end": span.end, "answer": span.answer}
 
 
 def named_birth_record(
@@ -687,6 +731,43 @@ def statement_scope(question: str, item: Reading, selected: Row) -> Row:
         return selected
     if address := office_address(question, item, selected):
         return address
+    if (
+        re.search(r"(?:보직|직책|관직)(?:은|이|[?？])", question)
+        and not re.search(r"한글|표기|발음|약칭|사람|누구", question)
+        and re.fullmatch(r"[가-힣 ]{3,24}", answer)
+        and item.span.start == start
+        and item.span.score > 8
+        and re.search(
+            r"(?:직책|보직|관직)[은이]\s*$", selected["quote"][: start - selected["quote_start"]]
+        )
+    ):
+        for other in item.alternatives:
+            if (
+                other.start == start
+                and other.end <= selected["quote_end"]
+                and other.score > 8
+                and re.fullmatch(re.escape(answer) + r"\([一-龥]{2,10}\)", other.answer)
+            ):
+                return {**selected, "end": other.end, "answer": other.answer}
+    # A return flight can explicitly identify the destination as the point of departure.
+    origin = re.search(r"(?<!\w)([가-힣]{2,14}(?:공항|터미널|정류장|역))에서\s*출발", question)
+    if (
+        origin
+        and re.search(r"도착지|종착지", question)
+        and re.fullmatch(r"출발지(?:로|에)\s*(?:되)?돌아(?:오는|온다|온|간다|가는)", answer)
+        and selected["quote"].count(origin[1]) == 1
+        and not re.search(r"일부|제외|불시착|변경|경유|않|아니|취소", selected["quote"])
+    ):
+        before = selected["quote"][: start - selected["quote_start"]]
+        source = re.search(
+            r"(?<!\w)"
+            + origin[1]
+            + r"(?:,\s*[가-힣]{2,16})*에서\s*(?:각각\s*)?출발해\s*(?:모두\s*)?$",
+            before,
+        )
+        if source:
+            a = selected["quote_start"] + source.start()
+            return {**selected, "start": a, "end": a + len(origin[1]), "answer": origin[1]}
     # A region and its local office must refer to the same source mention.
     if (
         re.search(r"(?:어느\s*도시|도시(?:는|가|의 이름은)\s*(?:어디|무엇|[?？]))", question)
@@ -760,10 +841,40 @@ def statement_scope(question: str, item: Reading, selected: Row) -> Row:
 def asked_extent(question: str, item: Reading, selected: Row) -> int | None:
     """Return the length of a complete date or count when followed by a redundant qualifier."""
     answer = selected["answer"]
+    if (
+        re.search(r"누가|누구", question)
+        and not re.search(r"원어|표기|영어|영문|외국어|별명|본명", question)
+        and item.support > 1
+        and item.span.score > 8
+        and item.span.start == selected["start"]
+        and re.fullmatch(
+            r"[가-힣 ]{2,30}(?:\([A-Za-z .-]{2,50}\))?[과와]\s+[가-힣 ]{2,30}", item.span.answer
+        )
+        and re.fullmatch(re.escape(item.span.answer) + r"\([A-Za-z .-]{2,50}\)", answer)
+        and any(
+            s.start == selected["start"] and s.end == selected["end"] and s.score > 8
+            for s in item.alternatives
+        )
+    ):
+        return len(item.span.answer)
     if re.search(
         r"동시에|각각|모두|기간|시각|시간|몇\s*시|일시|언제부터|언제까지|몇\s*분", question
     ):
         return None
+    if item.support > 0 and re.search(
+        r"국가\s*수(?:는|가|[?？])|나라의?\s*수(?:는|가|[?？])", question
+    ):
+        countries = re.fullmatch(r"(\d+(?:,\d{3})*\s*개)국", answer)
+        if (
+            countries
+            and not re.search(r"몇\s*개국|이상|이하|대략|약\s", question)
+            and item.span.answer == answer
+            and any(
+                s.start == selected["start"] and s.answer == countries[1] and s.score > 4
+                for s in item.alternatives
+            )
+        ):
+            return countries.end(1)
     date = _DATE_TIME.fullmatch(answer)
     if (
         date
