@@ -428,6 +428,14 @@ def attributed_repeat(question: str, item: Reading, row: Row) -> Row | None:
     }
 
 
+def _date_source(chosen: Row, readings: list[Reading]) -> Reading | None:
+    """Require the original source to attest the exact date before seeking corroboration."""
+    source = next((x for x in readings if x.document["id"] == chosen["source_id"]), None)
+    if not source or source.span.score < 8 or source.span.answer != chosen["answer"]:
+        return None
+    return source
+
+
 def named_death_record(
     question: str, chosen: Row, readings: list[Reading]
 ) -> tuple[Reading, Row] | None:
@@ -439,14 +447,8 @@ def named_death_record(
     if not person or not re.fullmatch(_DATE, chosen["answer"]):
         return None
     title = person[1]
-    source = next((x for x in readings if x.document["id"] == chosen["source_id"]), None)
-    if (
-        not source
-        or source.document["title"] != title
-        or source.span.score < 8
-        or source.support <= 0
-        or source.span.answer != chosen["answer"]
-    ):
+    source = _date_source(chosen, readings)
+    if not source or source.document["title"] != title or source.support <= 0:
         return None
     matches = []
     for x in readings:
@@ -493,13 +495,8 @@ def named_birth_record(
         or not re.search(r"태어|출생", chosen["quote"])
     ):
         return None
-    origin = next((x for x in readings if x.document["id"] == chosen["source_id"]), None)
-    if (
-        not origin
-        or origin.support < 2
-        or origin.span.score < 8
-        or chosen["answer"] != origin.span.answer
-    ):
+    origin = _date_source(chosen, readings)
+    if not origin or origin.support < 2:
         return None
     matches = []
     for item in readings:

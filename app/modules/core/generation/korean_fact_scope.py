@@ -72,6 +72,20 @@ def _different_event(
 ) -> bool:
     if re.search(r"각각|비교|차이|이전에는|처음에는|어머니의|아버지의", question):
         return False
+    # An article may report a later cause in its title. Require the cause
+    # attached to the event, not merely a matching location or person.
+    cause = re.match(r"^([가-힣]{2,10})\s+때문에\s+", question)
+    if cause and cause[1] not in quote and re.search(r"[가-힣]{2,}하자\s", before):
+        return True
+    return (
+        _other_timeline(question, answer, before, after, quote)
+        or _other_person(question, answer, before, after, quote)
+        or _other_subject(question, answer, after, quote, title)
+        or _other_action(question, answer, after, quote)
+    )
+
+
+def _other_timeline(question: str, answer: str, before: str, after: str, quote: str) -> bool:
     # A period of service cannot establish the particular year of an event.
     if (
         re.search(r"해는|무슨\s*해|몇\s*년도|어느\s*해|연도는", question)
@@ -88,6 +102,43 @@ def _different_event(
         and re.match(r"(?:에)?\s*(?:멸망|패망)시(?:킨|켰|키)", after)
     ):
         return True
+    if (
+        "건국" in question
+        and "건국" not in quote
+        and re.search(r"입헌군주국|입헌군주제|정권\s*교체|개헌|체제\s*전환|왕조\s*교체", quote)
+        and not re.search(r"헌법|입헌|군주|정권|왕조", question)
+    ):
+        return True
+    # An incidental year in a list (e.g. the launch of a programme) is
+    # not the date when a municipality acquired its current status.
+    if (
+        re.search(r"(?:광역시|특별시|특별자치시|특별자치도)[이가]\s*(?:되|돼|됐)", question)
+        and re.search(r"언제|몇\s*년", question)
+        and not re.search(r"승격|개칭|출범|변경|전환|발족|독립|설치|[이가]\s*되었", quote)
+        and re.search(r"(?:광역시|특별시|특별자치시|특별자치도)\s*[:：]", quote)
+    ):
+        return True
+    if lifespan_year(question, answer, before, after):
+        return True
+    # A new incumbent's election does not date the predecessor's accession.
+    return bool(
+        re.search(r"(?:대통령|총리|회장|시장|감독)(?:이|가)\s*(?:되었|된|됐)", question)
+        and not re.search(r"후임|후계자|전임", question)
+        and (subject := re.match(r"^\s*([가-힣]{2,16})[은는이가]\s", question))
+        and not re.search(
+            re.escape(subject[1])
+            + r"(?:은|는|이|가)\s*(?:\d{1,3}%\s*득표로\s*)?(?:취임|당선|선출)",
+            after.split(".", 1)[0][:100],
+        )
+        and re.fullmatch(r"\d{4}년(?:\s*\d{1,2}월(?:\s*\d{1,2}일)?)?", answer)
+        and re.match(
+            r"[^.!?\n]{0,48}(?:그의|자신의)\s*(?:후임|후계자)[^.!?\n]{1,56}(?:취임|당선|선출)",
+            after,
+        )
+    )
+
+
+def _other_person(question: str, answer: str, before: str, after: str, quote: str) -> bool:
     # A coordinated pair without an ordering is not a single winner or predecessor.
     if (
         re.search(r"중(?:에|에서)?\s*(?:먼저|나중에|가장\s*먼저)", question)
@@ -95,11 +146,6 @@ def _different_event(
         and re.fullmatch(r"[가-힣]{2,16}[와과]\s+[가-힣]{2,16}", answer)
         and not re.search(r"동시|함께|나란히|공동|여럿|모두|먼저|나중", quote)
     ):
-        return True
-    # An article may report a later cause in its title. Require the cause
-    # attached to the event, not merely a matching location or person.
-    cause = re.match(r"^([가-힣]{2,10})\s+때문에\s+", question)
-    if cause and cause[1] not in quote and re.search(r"[가-힣]{2,}하자\s", before):
         return True
     # "Started with A and changed to B" makes A the predecessor of B.
     office_change = re.search(
@@ -133,37 +179,57 @@ def _different_event(
     if requested and stated and requested[1] != stated[1] and requested[1] not in quote:
         return True
     if (
+        re.search(r"(?:제\s*\d+대|초대)\s*(?:중앙\s*)?정부[는은이가]?\s*누구", question)
+        and answer.endswith("정부")
+        and re.match(r"[을를]\s*(?:수립|설치|구성)", after)
+    ):
+        return True
+    return bool(
+        re.search(
+            r"의\s*(?:아들|딸|자녀|장남|장녀)(?:은|는|이|가|의 이름은)\s*(?:누구|무엇|[?？])",
+            question,
+        )
+        and re.search(r"(?:아버지|어머니|부친|모친)(?:인|은|는)?\s+$", before)
+        and not re.search(r"(?:아들|딸|자녀|장남|장녀)(?:인|이[다며]|로)", after[:24])
+    )
+
+
+def _other_subject(question: str, answer: str, after: str, quote: str, title: str) -> bool:
+    def missing(subject: re.Match[str] | None) -> bool:
+        return bool(subject and subject[1] not in title and subject[1] not in quote)
+
+    family = re.match(
+        r"^([\w ]{2,30}?)의\s+(?:OS\s*|운영\s*체제\s*)?(?:계열|분류|종류)[은는이가]", question
+    )
+    if answer == title and missing(family) and re.search(r"말한다|뜻한다|가리킨다|의미한다", quote):
+        return True
+    rename = re.match(r"^([가-힣]{2,12})[이가은는]\s*(?:이름|명칭|국호)[을를]?\s*바", question)
+    if missing(rename) and re.match(
+        r"\s*[\w ]{2,28}(?:으)?로\s*(?:이름|명칭|국호)[을를]?\s*바", after
+    ):
+        return True
+    # A bare list of causes needs a matching topic in the heading or sentence.
+    subject = re.fullmatch(
+        r"([가-힣]{2,12})의\s+(?:주된|주요|일반적인)\s+원인(?:은|이)\s*(?:무엇|뭐)(?:인가요?|입니까)?[?？]?",
+        question.strip(),
+    )
+    if missing(subject) and re.match(r"^\s*(?:일반적인|흔한|주요|주된)\s*원인", quote):
+        return True
+    if (
         re.search(r"(?:책|작품|소설|영화)(?:의)?\s*제목", question)
         and not re.search(r"별명|별칭|애칭", question)
         and re.match(r"(?:이?라는|이?란)\s*(?:별명|별칭|애칭)", after)
     ):
         return True
-    family = re.match(
-        r"^([\w ]{2,30}?)의\s+(?:OS\s*|운영\s*체제\s*)?(?:계열|분류|종류)[은는이가]", question
+    return bool(
+        re.search(r"상징하는\s*(?:색|색상|색깔)|상징색", question)
+        and not re.search(r"국기|깃발|로고|문장|상징물", question)
+        and re.search(r"국기|깃발|로고|문양", title + " " + quote)
+        and not re.search(r"상징|대표색|대표하는|의미", quote)
     )
-    if (
-        family
-        and answer == title
-        and family[1] not in title
-        and family[1] not in quote
-        and re.search(r"말한다|뜻한다|가리킨다|의미한다", quote)
-    ):
-        return True
-    if (
-        "건국" in question
-        and "건국" not in quote
-        and re.search(r"입헌군주국|입헌군주제|정권\s*교체|개헌|체제\s*전환|왕조\s*교체", quote)
-        and not re.search(r"헌법|입헌|군주|정권|왕조", question)
-    ):
-        return True
-    rename = re.match(r"^([가-힣]{2,12})[이가은는]\s*(?:이름|명칭|국호)[을를]?\s*바", question)
-    if (
-        rename
-        and rename[1] not in title
-        and rename[1] not in quote
-        and re.match(r"\s*[\w ]{2,28}(?:으)?로\s*(?:이름|명칭|국호)[을를]?\s*바", after)
-    ):
-        return True
+
+
+def _other_action(question: str, answer: str, after: str, quote: str) -> bool:
     if (
         re.search(r"(?:거리|길이)[는가은이]?\s*(?:얼마|몇\s*(?:미터|km)|[?？])", question)
         and not re.search(r"시간|소요|걸리|차로|몇\s*분|도보", question)
@@ -177,15 +243,6 @@ def _different_event(
             return True
         if re.search(r"인터뷰에서\s+자기\s*소개", quote) and not re.search(r"인터뷰", question):
             return True
-    # An incidental year in a list (e.g. the launch of a programme) is
-    # not the date when a municipality acquired its current status.
-    if (
-        re.search(r"(?:광역시|특별시|특별자치시|특별자치도)[이가]\s*(?:되|돼|됐)", question)
-        and re.search(r"언제|몇\s*년", question)
-        and not re.search(r"승격|개칭|출범|변경|전환|발족|독립|설치|[이가]\s*되었", quote)
-        and re.search(r"(?:광역시|특별시|특별자치시|특별자치도)\s*[:：]", quote)
-    ):
-        return True
     # A destination, police precinct or neighbouring station does not prove
     # that the named passengers actually got off the train there.
     if (
@@ -195,9 +252,9 @@ def _different_event(
     ):
         return True
     if (
-        re.search(r"(?:제\s*\d+대|초대)\s*(?:중앙\s*)?정부[는은이가]?\s*누구", question)
-        and answer.endswith("정부")
-        and re.match(r"[을를]\s*(?:수립|설치|구성)", after)
+        re.search(r"(?:본관|관향)(?:은|이|의 위치는)\s*(?:어디|무엇|[?？])", question)
+        and not re.search(r"본관|관향|본향|본적으로", quote)
+        and re.match(r"(?:에|으로|로)\s*(?:정착|이주|옮겨|망명)", after)
     ):
         return True
     if (
@@ -208,70 +265,12 @@ def _different_event(
         and not re.search(r"받|수령|수취|징수|지급|지불|납부|지출|에게", quote)
     ):
         return True
-    if (
-        re.search(r"상징하는\s*(?:색|색상|색깔)|상징색", question)
-        and not re.search(r"국기|깃발|로고|문장|상징물", question)
-        and re.search(r"국기|깃발|로고|문양", title + " " + quote)
-        and not re.search(r"상징|대표색|대표하는|의미", quote)
-    ):
-        return True
-    if (
-        re.search(
-            r"의\s*(?:아들|딸|자녀|장남|장녀)(?:은|는|이|가|의 이름은)\s*(?:누구|무엇|[?？])",
-            question,
-        )
-        and re.search(r"(?:아버지|어머니|부친|모친)(?:인|은|는)?\s+$", before)
-        and not re.search(r"(?:아들|딸|자녀|장남|장녀)(?:인|이[다며]|로)", after[:24])
-    ):
-        return True
-
-    if (
+    return bool(
         re.search(r"실질적|실제로", question)
         and re.search(r"운행|영업|운영|가동|서비스", question)
         and re.search(r"형식상|서류상|명목상|법인\s*등기", quote)
         and not re.search(r"개통|개시|개업|개장|운행|운영|영업|가동|서비스", quote)
-    ):
-        return True
-
-    if (
-        re.search(r"(?:본관|관향)(?:은|이|의 위치는)\s*(?:어디|무엇|[?？])", question)
-        and not re.search(r"본관|관향|본향|본적으로", quote)
-        and re.match(r"(?:에|으로|로)\s*(?:정착|이주|옮겨|망명)", after)
-    ):
-        return True
-
-    # A bare list of causes needs a matching topic in the heading or sentence.
-    subject = re.fullmatch(
-        r"([가-힣]{2,12})의\s+(?:주된|주요|일반적인)\s+원인(?:은|이)\s*(?:무엇|뭐)(?:인가요?|입니까)?[?？]?",
-        question.strip(),
     )
-    if (
-        subject
-        and subject[1] not in title
-        and subject[1] not in quote
-        and re.match(r"^\s*(?:일반적인|흔한|주요|주된)\s*원인", quote)
-    ):
-        return True
-    if lifespan_year(question, answer, before, after):
-        return True
-    # A new incumbent's election does not date the predecessor's accession.
-    if (
-        re.search(r"(?:대통령|총리|회장|시장|감독)(?:이|가)\s*(?:되었|된|됐)", question)
-        and not re.search(r"후임|후계자|전임", question)
-        and (subject := re.match(r"^\s*([가-힣]{2,16})[은는이가]\s", question))
-        and not re.search(
-            re.escape(subject[1])
-            + r"(?:은|는|이|가)\s*(?:\d{1,3}%\s*득표로\s*)?(?:취임|당선|선출)",
-            after.split(".", 1)[0][:100],
-        )
-        and re.fullmatch(r"\d{4}년(?:\s*\d{1,2}월(?:\s*\d{1,2}일)?)?", answer)
-        and re.match(
-            r"[^.!?\n]{0,48}(?:그의|자신의)\s*(?:후임|후계자)[^.!?\n]{1,56}(?:취임|당선|선출)",
-            after,
-        )
-    ):
-        return True
-    return False
 
 
 def _limited_example(question: str, quote: str, title: str, after: str) -> bool:
@@ -386,12 +385,10 @@ def unsupported_scope(question: str, answer: str, quote: str, start: int, title:
     ) and re.fullmatch(r"\d[\d.,]*\s*(?:개|명|종|가지|대|곳)", answer):
         return True
 
-    if (
+    return bool(
         re.search(r"어느\s*나라|기원지|발상지", question)
         and not re.search(r"제외|아닌|빼고|않", question)
         and re.match(
             r"인?(?:,\s*[가-힣]{2,10}인){0,3}(?:을|를)\s*(?:제외|뺀)", quote[start + len(answer) :]
         )
-    ):
-        return True
-    return False
+    )

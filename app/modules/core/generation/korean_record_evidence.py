@@ -99,11 +99,17 @@ def _speaker(question: str, item: Reading, row: Row) -> Row | None:
 
 
 _DAYS = {"첫": 1, "첫째": 1, "둘째": 2, "셋째": 3, "넷째": 4, "다섯째": 5, "여섯째": 6, "일곱째": 7}
+_EPISODES = {word: n for n, word in enumerate("첫 두 세 네 다섯 여섯 일곱 여덟 아홉 열".split(), 1)}
+
+
+def _ordinal(question: str, words: dict[str, int], unit: str) -> int | None:
+    match = re.search(r"(?<!\w)(" + "|".join(words) + r")\s*" + unit, question)
+    return words[match[1]] if match else None
 
 
 def _schedule(question: str, item: Reading, row: Row) -> Row | None:
     """Prefer the requested day in a consecutive schedule over its introductory list."""
-    ordinal = re.search(r"(?<!\w)(" + "|".join(_DAYS) + r")\s*날", question)
+    ordinal = _ordinal(question, _DAYS, "날")
     body, answer = item.document["content"], row["answer"]
     if (
         not ordinal
@@ -114,7 +120,7 @@ def _schedule(question: str, item: Reading, row: Row) -> Row | None:
     ):
         return None
     days = list(re.finditer(r"[▲▶▪]\s*(\d{1,2})일\s+", body))
-    position = _DAYS[ordinal[1]] - 1
+    position = ordinal - 1
     if len(days) < max(position + 1, 2) or len(days) > 120:
         return None
     starts = (
@@ -219,7 +225,7 @@ def term_origin(question: str, readings: list[Reading]) -> Reading | None:
 
 def _episode(question: str, item: Reading, row: Row) -> Row | None:
     """Use an explicit episode number over the order of a cast list."""
-    ordinal = re.search(r"(?<!\w)(첫|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*번째", question)
+    ordinal = _ordinal(question, _EPISODES, "번째")
     span = item.span
     if (
         not ordinal
@@ -233,8 +239,9 @@ def _episode(question: str, item: Reading, row: Row) -> Row | None:
         or re.search(r"시즌|각각|회차별|순서대로|회\s*(?:안|중|내)", question)
     ):
         return None
-    n = "첫 두 세 네 다섯 여섯 일곱 여덟 아홉 열".split().index(ordinal[1]) + 1
-    statement = re.escape(span.answer) + rf"[은는이가]\s*제?\s*{n}(?:회|화)에\s*출연(?:했|한|하|할)"
+    statement = (
+        re.escape(span.answer) + rf"[은는이가]\s*제?\s*{ordinal}(?:회|화)에\s*출연(?:했|한|하|할)"
+    )
     if (
         not re.match(statement, span.quote[span.start - span.quote_start :])
         or re.search(r"무산|취소|아니|불발|오보|정정|거절|철회", span.quote)

@@ -860,11 +860,10 @@ def _finalize(
     selected = calendar_context(question, item, selected)
     selected = statement_scope(question, item, selected)
     selected = record_evidence(question, item, selected)
-    found = founding_record(question, item, selected)
-    if found is None:
+    candidate = founding_record(question, item, selected)
+    if candidate is None:
         return None
-    selected = found
-    selected = complete_definition(question, item, selected) or selected
+    selected = complete_definition(question, item, candidate) or candidate
     if selected["start"] == item.span.start and selected["answer"] == item.span.answer:
         # Even when both readers agree, the selected sentence can contain
         # only the survey percentage, not the condition from the question.
@@ -872,36 +871,27 @@ def _finalize(
         selected = direct_definition(question, item) or selected
     if _inside_identifier(doc["content"], selected["start"], selected["end"]):
         raise ValueError("The selected answer splits an identifier or number")
-    quote = selected["quote"]
-    left = selected["quote_start"]
-    if category_only(question, quote) or mismatched_name(
-        question, selected["answer"], quote, selected["start"] - left
-    ):
-        return None
-    if unsupported_scope(
-        question, selected["answer"], quote, selected["start"] - left, doc["title"]
-    ):
-        return None
-    if uncertain_date(question, quote, selected["start"] - left, selected["end"] - left):
-        return None
-    if wrong_period_count(question, quote, selected["answer"], selected["start"] - left):
-        return None
-    if attribution_conflict(
-        question,
-        doc["title"],
-        doc["content"],
-        doc["content"][selected["end"] : selected["end"] + 32],
-    ):
-        return None
-    if biographical_date(question, doc["title"], selected) < 0 or different_designator(
-        question, quote
-    ):
-        return None
-    if parent_of_different_person(question, doc["title"], doc["content"], quote):
-        return None
-    if incompatible(remaining_conditions(question, selected), quote, doc["title"], doc["content"]):
-        return None
-    return selected
+    return None if _conflicts(question, doc, selected) else selected
+
+
+def _conflicts(question: str, doc: Row, selected: Row) -> bool:
+    """Validate the final occurrence once, using quote-relative offsets for local checks."""
+    title, body = doc["title"], doc["content"]
+    answer, quote = selected["answer"], selected["quote"]
+    end, left = selected["end"], selected["quote_start"]
+    start = selected["start"] - left
+    return (
+        category_only(question, quote)
+        or mismatched_name(question, answer, quote, start)
+        or unsupported_scope(question, answer, quote, start, title)
+        or uncertain_date(question, quote, start, end - left)
+        or wrong_period_count(question, quote, answer, start)
+        or attribution_conflict(question, title, body, body[end : end + 32])
+        or biographical_date(question, title, selected) < 0
+        or different_designator(question, quote)
+        or parent_of_different_person(question, title, body, quote)
+        or incompatible(remaining_conditions(question, selected), quote, title, body)
+    )
 
 
 def _review_source(question: str, readings: list[Reading], answer: Row) -> bool:
@@ -1039,8 +1029,9 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
         raise ValueError("Empty question")
     if not readings:
         return None
-    if prior := predecessor(question, readings[0]):
-        return _finalize(question, readings[0], prior)
+    first = readings[0]
+    if prior := predecessor(question, first):
+        return _finalize(question, first, prior)
     tenures = [
         item
         for item in readings
@@ -1052,7 +1043,6 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
         if len({item.span.answer for item in tenures}) > 1:
             return None
         return _finalize(question, tenures[0], holder_name(question, tenures[0]))
-    first = readings[0]
     if start := term_start(question, first):
         # A first-ranked birth date is not an accession date. Preserve the
         # named lead and abstain on conflicting terms for this same request.
@@ -1070,10 +1060,9 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
         return _finalize(question, first, heading)
     if definition := unit_definition(question, readings):
         return _finalize(question, *definition, keep_position=True)
-    if origin := term_origin(question, readings):
-        return _finalize(question, origin, vars(origin.span), keep_position=True)
-    if usage := dated_usage(question, readings):
-        return _finalize(question, usage, vars(usage.span), keep_position=True)
+    literal_record = term_origin(question, readings) or dated_usage(question, readings)
+    if literal_record:
+        return _finalize(question, literal_record, vars(literal_record.span), keep_position=True)
     agreed = agreed_source(question, readings)
     if not _remaining_share(question) and confident(question, first, tuple(readings[1:])):
         if agreed:
