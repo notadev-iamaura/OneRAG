@@ -89,6 +89,28 @@ def _different_event(
     stated = re.match(r"\s+" + office + r"(?:[은는이가의]|[,.\s])", after)
     if requested and stated and requested[1] != stated[1] and requested[1] not in quote:
         return True
+    if re.search(r"(?:대회|회의|행사|축제|공연)에서\s+자기소개", question):
+        if not re.search(r"자기\s*소개|자신을\s*소개|본인을\s*소개", quote):
+            return True
+        if re.search(r"인터뷰에서\s+자기\s*소개", quote) and not re.search(r"인터뷰", question):
+            return True
+    # An incidental year in a list (e.g. the launch of a programme) is
+    # not the date when a municipality acquired its current status.
+    if (
+        re.search(r"(?:광역시|특별시|특별자치시|특별자치도)[이가]\s*(?:되|돼|됐)", question)
+        and re.search(r"언제|몇\s*년", question)
+        and not re.search(r"승격|개칭|출범|변경|전환|발족|독립|설치|[이가]\s*되었", quote)
+        and re.search(r"(?:광역시|특별시|특별자치시|특별자치도)\s*[:：]", quote)
+    ):
+        return True
+    # A destination, police precinct or neighbouring station does not prove
+    # that the named passengers actually got off the train there.
+    if (
+        re.search(r"(?:내린|하차한)\s*역(?:의|은|이|\s)", question)
+        and not re.search(r"내렸|내리|내린|내려|하차", quote)
+        and re.match(r"(?:경찰서|구청|시청|병원|소방서|학교)", after)
+    ):
+        return True
     if (
         re.search(r"(?:제\s*\d+대|초대)\s*(?:중앙\s*)?정부[는은이가]?\s*누구", question)
         and answer.endswith("정부")

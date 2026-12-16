@@ -146,7 +146,8 @@ async def run(args: argparse.Namespace) -> Row:
 
         models["embedding"] = model_files(args.embedding_dir)
         retriever = KoreanHybridPassageRetriever(
-            docs, args.embedding_dir, device=args.device, balanced_depth=candidate["top_k"]
+            docs, args.embedding_dir, device=args.device, balanced_depth=candidate["top_k"],
+            include_title_lead=True,
         )
     else:
         retriever = PublicArticleRetriever(Corpus(docs), {d["id"]: d["content"] for d in docs})

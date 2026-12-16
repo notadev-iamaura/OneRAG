@@ -234,8 +234,24 @@ def named_recipient(question: str, quote: str) -> bool:
     )
 
 
-def relation_supported(question: str, quote: str, answer: str) -> bool:
+def relation_supported(question: str, quote: str, answer: str, *, title: str = "") -> bool:
     """Prefer statements of birth or foundation to nationality or a later office holder."""
+    previous = re.match(r"^([가-힣]{2,4})의\s*(?:기존|과거|예전|이전)\s*(?:직업|직책)", question)
+    if (
+        previous
+        and (previous[1] in title or previous[1] in quote)
+        and re.search(
+            r"(?<!\w)(?:" + previous[1] + r"|" + previous[1][0] + r"\s*씨)[은는이가]\s", quote
+        )
+        and re.search(
+            r"(?:이전에는|전에는|전에|과거에|당시)\s+"
+            + re.escape(answer)
+            + r"(?:으)?로\s*(?:일했|근무|활동|재직)",
+            quote,
+        )
+        and not re.search(r"아니|않|거짓|자칭|허위|정정|추측", quote)
+    ):
+        return True
     if numbered_office(question, quote):
         return True
     # A bare field such as "father" does not identify whose relation is being asked about.

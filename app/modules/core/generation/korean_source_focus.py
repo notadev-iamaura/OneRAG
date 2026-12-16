@@ -292,6 +292,70 @@ def attributed_repeat(question: str, item: Reading, row: Row) -> Row | None:
     if (
         item.support > 2
         and proposal.score > 8
+        and answer == proposal.answer
+        and (
+            action := re.search(
+                r"(?:실시|수행|집행|진행|담당)한\s*(?:기관|단체|회사|업체|법인)", question
+            )
+        )
+        and not re.search(r"주최|의뢰|발주|선정한|제외|비교|\d", question)
+        and re.fullmatch(r"[가-힣A-Za-z]{3,20}", answer)
+    ):
+        # A name in a facility title is weaker than an explicit appointment.
+        assignments = []
+        for left, text in _sentences(item.document["content"][:3600]):
+            if (
+                text.count(answer) == 1
+                and len(text) <= 300
+                and not _NEGATED.search(text)
+                and re.search(
+                    re.escape(answer)
+                    + r"[을를]\s*(?:수행|담당|집행)\s*(?:기관|업체|단체)(?:으)?로\s*(?:선정|지정|위촉)",
+                    text,
+                )
+                and not re.search(r"철회|취소|사양|거절|예정|계획", text)
+                and any(
+                    w in text
+                    for w in re.findall(r"(?=([가-힣]{2}))", question[: action.start()])
+                    if w not in {"하는", "위한", "시설", "위해", "일반"}
+                )
+            ):
+                start = left + text.index(answer)
+                assignments.append(
+                    {
+                        **row,
+                        "start": start,
+                        "end": start + len(answer),
+                        "quote_start": left,
+                        "quote_end": left + len(text),
+                        "quote": text,
+                    }
+                )
+        if len(assignments) == 1:
+            return assignments[0]
+    if (
+        item.support > 2
+        and proposal.score > 8
+        and proposal.answer == answer
+        and re.fullmatch(r"\d{4}년", answer)
+        and proposal.quote.endswith(answer + "이다.")
+        and re.search(r"언제|해는|몇\s*년|연도", question)
+        and not re.search(r"비교|이전|이후|다음|지난|올해|[0-9]", question)
+    ):
+        # A year can close one sentence while the next names the event.
+        rest = item.document["content"][proposal.quote_end : proposal.quote_end + 180]
+        event = re.match(r"[ \t]+[^.!?。\n]{3,155}(?:면서부터|때문이|시작이었)다[.]", rest)
+        if event and not re.search(r"\d+년|아닌|정정|거짓|반면|않았|예상", event[0]):
+            terms = {w for w in re.findall(r"[가-힣]{3,}", question) if w in event[0]}
+            if len(terms) >= 2 and any(w not in row["quote"] for w in terms):
+                return {
+                    **vars(proposal),
+                    "quote": proposal.quote + event[0],
+                    "quote_end": proposal.quote_end + event.end(),
+                }
+    if (
+        item.support > 2
+        and proposal.score > 8
         and proposal.answer == answer
         and len(answer) >= 2
         and proposal.quote.startswith((answer + "은 ", answer + "는 "))
@@ -883,6 +947,20 @@ def asked_extent(question: str, item: Reading, selected: Row) -> int | None:
         and item.span.start == selected["start"]
     ):
         return date.end(1)
+    # When the question already supplies the counted noun, retain the
+    # classifier only if that exact boundary was independently proposed.
+    groups = re.fullmatch(r"(\d+(?:,\d{3})*\s*개)\s*(팀|기관|업체|학교|단체|회사|조)", answer)
+    if (
+        groups
+        and re.search(r"몇\s*" + groups[2] + r"(?:인|이|입|[ ?？])", question)
+        and item.support > 0
+        and item.span.answer == answer
+        and any(
+            s.start == selected["start"] and s.answer == groups[1] and s.score > 4
+            for s in item.alternatives
+        )
+    ):
+        return groups.end(1)
     counted = _COUNT_NOUN.fullmatch(answer)
     if (
         counted

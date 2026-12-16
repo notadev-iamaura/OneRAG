@@ -15,6 +15,7 @@ from .korean_calendar_evidence import (
     more_precise_date,
     office_holder,
     remaining_conditions,
+    subgroup_percentage,
     term_start,
     wrong_period_count,
 )
@@ -128,7 +129,7 @@ def rerank(question: str, readings: list[Reading]) -> list[Reading]:
         elif (
             item.support > 0
             and item.span.score > 0
-            and relation_supported(question, item.span.quote, item.span.answer)
+            and relation_supported(question, item.span.quote, item.span.answer, title=doc["title"])
         ):
             penalty -= 6
         if (
@@ -761,7 +762,16 @@ def resolve(
             _remaining_share(question)
             or not supported_focus(question, item)
             or item.span.score <= 4
-            or (_COMPARISON.search(question) and not _explicit_superlative(question, item))
+            or (
+                _COMPARISON.search(question)
+                and not _explicit_superlative(question, item)
+                and not (
+                    re.search(r"원인.*몇\s*(?:퍼센트|%)", question)
+                    and not _COMPARISON.search(question.replace("원인", ""))
+                    and subgroup_percentage(question, item, vars(item.span))["quote_start"]
+                    < item.span.quote_start
+                )
+            )
             or missing_subject(question, item.document["title"], item.document["content"])
         ):
             return None

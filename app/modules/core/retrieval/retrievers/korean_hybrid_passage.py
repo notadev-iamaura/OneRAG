@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,41 @@ def reserve_balanced_result(
     return {**scores, extra: promoted}
 
 
+def _unique_introductions(docs: Mapping[str, dict[str, Any]]) -> dict[str, str]:
+    """Recognize a definition from the original heading and literal sentence opening."""
+    leads: dict[str, str] = {}
+    for key, doc in docs.items():
+        title, body = doc["title"], doc["content"]
+        name = title.split(" (", 1)[0]
+        if len(name) < 2 or len(body) > 1800:
+            continue
+        if re.match(
+            r"^\s*[《〈「『']?" + re.escape(name)
+            + r"[》〉」』']?\s*(?:\([^()]{0,150}\)\s*)?(?:</b>)?[은는]\s+", body
+        ):
+            # Conflicting openings must never depend on dictionary order.
+            leads[title] = "" if title in leads else key
+    return {title: key for title, key in leads.items() if key}
+
+
+def _include_introduction(
+    scores: dict[str, float], docs: Mapping[str, dict[str, Any]], leads: Mapping[str, str], depth: int,
+) -> dict[str, float]:
+    """Only replace the last hit if every preceding result belongs to the same article."""
+    if depth < 4 or len(scores) < depth or not leads:
+        return scores
+    top = sorted(scores, key=lambda k: (-scores[k], k))[:depth]
+    title = docs[top[0]]["title"]
+    lead = leads.get(title)
+    if not lead or lead in top or any(docs[k]["title"] != title for k in top[1:-1]):
+        return scores
+    boundary, upper = scores[top[-1]], scores[top[-2]]
+    promoted = (upper + boundary) / 2
+    if not boundary < promoted < upper:
+        return scores
+    return {**scores, lead: promoted}
+
+
 class KoreanHybridPassageRetriever(LocalSpanRetriever):
     def __init__(
         self,
@@ -52,6 +88,7 @@ class KoreanHybridPassageRetriever(LocalSpanRetriever):
         *,
         prefer_dense: bool = False,
         balanced_depth: int | None = None,
+        include_title_lead: bool = False,
     ):
         if balanced_depth is not None and balanced_depth < 2:
             raise ValueError("A balanced slot needs at least two results")
@@ -66,6 +103,7 @@ class KoreanHybridPassageRetriever(LocalSpanRetriever):
             records[d["id"]] = dict(d)
         self.ids = sorted(records)
         self.docs = {k: records[k] for k in self.ids}
+        self._leads = _unique_introductions(self.docs) if include_title_lead else {}
         self.device = device
         if not self.ids:
             return
@@ -109,4 +147,6 @@ class KoreanHybridPassageRetriever(LocalSpanRetriever):
         if self.prefer_dense and self.balanced_depth is not None:
             balanced = fuse_rankings(lexical, dense, prefer_dense=False)
             scores = reserve_balanced_result(scores, balanced, self.balanced_depth)
+            if self._leads:
+                scores = _include_introduction(scores, self.docs, self._leads, self.balanced_depth)
         return lexical, sorted(scores, key=lambda key: (-scores[key], key)), scores

@@ -248,6 +248,101 @@ def test_official_position_includes_attested_original_script_only_for_an_office(
     assert literal("그의 직책을 한글로 적으면?", item, "도서관장")["answer"] == "도서관장"
 
 
+@pytest.mark.parametrize(
+    ("q", "text", "value", "extended", "expected"),
+    [
+        ("담당 임원의 근무 햇수는?", "그는 3년째 이곳에서 근무한다.", "3년", "3년째", "3년"),
+        ("행사는 며칠에 열릴 예정인가?", "행사는 오는 9일 열린다.", "9일", "오는 9일", "9일"),
+        (
+            "접수 날짜는 며칠까지인가?",
+            "접수는 2025년 3월 9일 자정까지 가능하다.",
+            "9일",
+            "2025년 3월 9일 자정까지",
+            "9일",
+        ),
+        ("축제에 출전한 팀은 몇 팀인가?", "올해 14개팀이 출전했다.", "14개팀", "14개", "14개"),
+        (
+            "어떤 유형의 지원자인가?",
+            "그는 의외로 강한 지원자였다.",
+            "강한 지원자",
+            "의외로 강한 지원자",
+            "강한 지원자",
+        ),
+    ],
+)
+def test_requested_extent_keeps_proven_units(q, text, value, extended, expected):
+    item = sample(text, value, extended)
+    row = literal(q, item, max((value, extended), key=len))
+    assert row["answer"] == expected and text[row["start"] : row["end"]] == expected
+    assert row["quote"] == text
+
+
+@pytest.mark.parametrize(
+    ("q", "text", "value"),
+    [
+        ("하늘은 언제 광역시가 되었는가?", "하늘광역시: 일부 제외 (1983년)", "1983년"),
+        ("행사 참가자가 하차한 역의 이름은?", "하늘경찰서와 협력했다.", "하늘"),
+        ("어느 나라의 대회에서 자기소개를 했나?", "스웨덴의 대회에 참석했다.", "스웨덴"),
+    ],
+)
+def test_the_date_or_place_of_an_unrelated_event_does_not_apply(q, text, value):
+    assert literal(q, sample(text, value), value) is None
+
+
+def test_formation_precedes_later_merger_in_a_named_entry():
+    body = "가람연맹은 1910년부터 1930년까지 존재했던 단체다. 이후 1920년 다른 단체로 통합되었다."
+    item = sample(body, "1920년", "1910년", title="가람연맹")
+    q = "가람연맹의 설립일은 언제인가요?"
+    row = literal(q, item, "1920년")
+    assert row["answer"] == "1910년" and row["start"] == body.index("1910년")
+    assert literal("가람연맹의 통합은 언제인가요?", item, "1920년")["answer"] == "1920년"
+    assert literal(q, replace(item, alternatives=()), "1920년")["answer"] == "1920년"
+
+
+def test_subgroup_percent_cites_the_same_named_result_and_the_entire_population():
+    q = "전체 조사에서 30.1%를 차지한 항목은 중소기업 조사에서 몇 퍼센트인가?"
+    first = "전체 조사에서 30.1%인 301명이 ‘품질’을 골랐다."
+    last = "중소기업 조사에서 24.5%인 49명이 ‘품질’을 골랐다."
+    text = first + " " + last
+    row = literal(q, sample(text, "24.5%"), "24.5%")
+    assert row["quote"] == text and row["start"] == text.index("24.5%")
+    item = sample(text, "24.5%")
+    q2 = q.replace("항목", "원인")
+    assert resolve(q2, [item], prompt(q2, [item])[1], "NONE")["quote"] == text
+    for other in (first.replace("품질", "가격"), first.replace("전체", "대기업"), "전년 " + first):
+        item = sample(other + " " + last, "24.5%")
+        assert literal(q, item, "24.5%")["quote"] == last
+        assert resolve(q2, [item], prompt(q2, [item])[1], "NONE") is None
+
+
+def test_previous_job_needs_a_time_cue_and_the_same_actor():
+    q = "한다온의 이전 직업은 무엇인가?"
+    current = sample("한다온은 의사다.", "의사", title="한다온")
+    old = sample("한씨는 은퇴 전에 강사로 일했다.", "강사", title="한다온의 이야기", key="y")
+    assert rerank(q, [current, old]) == [old]
+    assert not relation_supported(q.replace("한다온", "송가람"), old.span.quote, "강사")
+    assert not relation_supported(q, "한씨는 강사로 일했다.", "강사")
+    assert not relation_supported(q, old.span.quote, "강사", title="한겨울의 과거")
+
+
+def test_event_explanation_preserves_the_attributed_year_and_adjacent_clause():
+    first = "두 기관이 갈라진 해는 1990년이다."
+    next_line = "하늘재단이 사업철회를 선언하면서부터다."
+    text = first + " " + next_line + " 하늘재단의 1990년 매출은 증가했다."
+    item = sample(text, "1990년")
+    row = literal("하늘재단이 사업철회를 밝힌 해는?", item, "1990년")
+    assert row["quote"] == first + " " + next_line
+    assert row["start"] == text.index("1990년")
+
+
+def test_project_assignment_is_stronger_than_a_facility_name():
+    text = "가람재단 교육원을 소개한다. 교육원 설립을 위해 가람재단을 수행기관으로 선정했다."
+    item = sample(text, "가람재단")
+    row = literal("교육원 설립을 실시한 단체는?", item, "가람재단")
+    assert row["start"] == text.rindex("가람재단")
+    assert row["quote"] == text.split(". ")[1]
+
+
 def test_adjacent_repeat_requires_a_named_owner_and_retains_the_original_claim():
     q = "고객 참여를 강조하는 푸른상사의 경영 원칙은?"
     text = "임직원은 상생경영을 실천하겠다고 밝혔다.푸른상사의 상생경영은 위원회로 이어졌다."

@@ -36,6 +36,24 @@ def test_body_only_lexical_scoring_and_offline_e5_merge(monkeypatch):
     tokenizer.from_pretrained.assert_called_once_with("/local/encoder", local_files_only=True)
 
 
+def test_only_an_unambiguous_introduction_can_take_the_last_slot():
+    docs = {key: {"id":key, "title":"새봄협회", "content": "소식"} for key in "abcdef"}
+    docs["a"]["content"] = "《새봄협회》(봄)는 공익 단체이다."
+    leads = ko._unique_introductions(docs)
+    assert leads == {"새봄협회":"a"}
+    scores = {"b":6.0,"c":5.0,"d":4.0,"e":3.0,"f":2.0}
+    new = ko._include_introduction(scores, docs, leads, 4)
+    assert sorted(new,key=lambda key:-new[key])[:4]==["b","c","d","a"]
+    assert "a" not in scores and all(new[k]==scores[k]for k in scores)
+    assert ko._include_introduction(new,docs,leads,4)==new
+    tie = {**scores,"e":4.0}
+    assert ko._include_introduction(tie,docs,leads,4)==tie
+    docs["d"]["title"]="푸른학교"
+    assert ko._include_introduction(scores,docs,leads,4)==scores
+    docs["e"]["content"]="새봄협회는 오랜 역사를 자랑한다."
+    assert not ko._unique_introductions(docs)
+
+
 def test_empty_and_duplicate_ids_do_not_load_an_encoder():
     r = ko.KoreanHybridPassageRetriever([], "/not-used")
     assert r.rank("무엇?") == [] and r.rankings("무엇?") == ([], [], {})

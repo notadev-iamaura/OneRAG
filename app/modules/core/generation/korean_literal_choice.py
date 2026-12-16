@@ -453,8 +453,8 @@ def _corroborated_subphrase(question: str, item: Reading, generated: Row) -> Row
             )
         )
     elif not left and right == "째" and re.fullmatch(r"\d+(?:일|주|년|개월)", span.answer):
-        keep = bool(re.search(r"며칠|몇\s*(?:일|주|년|개월)", question))
-    elif _DATE.search(question):
+        keep = bool(re.search(r"며칠|몇\s*(?:일|주|년|개월)|햇수", question))
+    elif _DATE.search(question) or "며칠에" in question:
         keep = bool(
             not right
             and _TIME_PREFIX.fullmatch(left)
@@ -471,6 +471,21 @@ def shorter_match(question: str, item: Reading, generated: Row) -> Row | None:
     """Prefer a corroborated head noun to its explanation, keeping the generated occurrence."""
     if item.support <= 0 or _EXPLAIN.search(question):
         return None
+    if (
+        item.support > 2
+        and re.search(r"어떤\s*(?:유형|종류|부류)", question)
+        and not re.search(r"얼마나|어느\s*정도|비교|아닌", question)
+    ):
+        manner = re.fullmatch(
+            r"(?:이상하게|뜻밖에도|의외로|놀랍게도)\s+([가-힣 ]{3,30})", generated["answer"]
+        )
+        if manner and any(
+            p.start == generated["start"] + manner.start(1)
+            and p.end == generated["end"]
+            and p.score > 4
+            for p in (item.span, *item.alternatives)
+        ):
+            return {**generated, "start": generated["start"] + manner.start(1), "answer": manner[1]}
     if shorter := _corroborated_subphrase(question, item, generated):
         return shorter
     text = generated["answer"]

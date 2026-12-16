@@ -210,10 +210,13 @@ def date_endpoint(question: str, item: Reading, row: Row) -> Row:
     if (
         item.support > 0
         and re.search(r"(?:날[은이]|일자[는가]|날짜[는가])\s*며칠", question)
-        and not re.search(r"몇\s*월|요일|기간|며칠간|일수|각각|부터.*까지", question)
+        and not re.search(
+            r"몇\s*월|요일|기간|며칠간|일수|각각|부터.*까지|몇\s*시|시각|시간", question
+        )
     ):
         day = re.fullmatch(
-            r"(?:(?:1[0-2]|0?[1-9])월\s*)?((?:3[01]|[12]\d|0?[1-9])일)(?:\([월화수목금토일](?:요일)?\))?(부터|까지)?",
+            r"(?:\d{4}년\s*)?(?:(?:1[0-2]|0?[1-9])월\s*)?((?:3[01]|[12]\d|0?[1-9])일)"
+            r"(?:\([월화수목금토일](?:요일)?\))?(?:\s+자정)?(부터|까지)?",
             row["answer"],
         )
         if day and (not day[2] or "며칠" + day[2] in question):
@@ -391,9 +394,100 @@ def _previous_count(question: str, item: Reading, chosen: Row) -> Row:
     return {**chosen, "answer": match[1], "start": a, "end": b}
 
 
+def _entity_start(question: str, item: Reading, row: Row) -> Row:
+    """Distinguish the start of the named entity's existence from a later merger."""
+    title = item.document["title"]
+    if (
+        item.support <= 2
+        or len(title) < 2
+        or not re.fullmatch(
+            re.escape(title)
+            + r"(?:의)?\s+(?:설립|창설|성립)(?:일|연도)?[은는이가]?\s*언제(?:인가요?|입니까)?[?？]?",
+            question,
+        )
+        or not re.fullmatch(r"\d{4}년", row["answer"])
+        or not re.search(r"합병|통합|개칭|이전|재편|이관", row["quote"])
+        or re.search(r"설립|창설|성립|수립", row["quote"])
+    ):
+        return row
+    body = item.document["content"]
+    lead = re.match(
+        r"^\s*" + re.escape(title) + r"(?:\([^()\n]{0,100}\))?[은는이가]\s+"
+        r"(\d{4}년)부터\s+(\d{4}년)까지\s+[^.!?。\n]{0,70}존재(?:한|했던|하던)",
+        body,
+    )
+    if (
+        not lead
+        or not lead[1] < row["answer"] < lead[2]
+        or re.search(r"가상|추정|가설|아니|부인|전신", lead[0])
+    ):
+        return row
+    for alt in item.alternatives:
+        if (
+            alt.start == lead.start(1)
+            and alt.end == lead.end(1)
+            and alt.score > 8
+            and alt.quote_end >= lead.end()
+            and alt.quote.lstrip().startswith(title)
+        ):
+            return vars(alt)
+    return row
+
+
+def subgroup_percentage(question: str, item: Reading, row: Row) -> Row:
+    """Link an overall percentage and one subgroup only through a common, named outcome."""
+    conditions = _PERCENT.findall(question)
+    if (
+        item.support <= 2
+        or item.span.score <= 8
+        or len(conditions) != 1
+        or not _PERCENT.fullmatch(row["answer"])
+        or row["start"] != item.span.start
+        or conditions[0] in row["quote"]
+        or "전체" not in question
+        or not re.search(r"몇\s*(?:퍼센트|%)", question)
+        or re.search(r"차이|늘|줄|증감|비교|전년|다음|제외", question)
+    ):
+        return row
+    groups = set(
+        re.findall(r"(?:소|중|대)규모|중소기업|대기업|중견기업|남성|여성|청년층|고령층", question)
+    )
+    if len(groups) != 1 or not groups.issubset(set(re.findall(r"[가-힣]+", row["quote"]))):
+        return row
+    # Both rates must explicitly quantify the same quoted category.
+    pattern = re.compile(
+        r"(?<![\d.])(\d+(?:\.\d+)?%)인\s*[\d,]+(명|건|개)[이가]\s*[‘'“]([^’'”\n]{2,22})[’'”]"
+    )
+    body = item.document["content"]
+    details = pattern.match(body, row["start"])
+    if not details or details.end() > row["quote_end"]:
+        return row
+    matches = [
+        m
+        for m in pattern.finditer(body)
+        if m[1] == conditions[0] and m.groups()[1:] == details.groups()[1:]
+    ]
+    if len(matches) != 1 or matches[0].end() >= row["quote_start"]:
+        return row
+    at = matches[0].start()
+    left = max(body.rfind(c, 0, at) for c in ".!?。\n") + 1
+    quote = body[left : row["quote_end"]]
+    if (
+        len(quote) > 480
+        or "전체" not in body[left:at]
+        or re.search(r"예상|추정|전망|목표|정정|아니라|다음해|전년|전년도|이듬해", quote)
+        or len(_YEARS.findall(quote)) > 1
+        or quote.count(row["answer"]) != 1
+    ):
+        return row
+    return {**row, "quote_start": left, "quote": quote}
+
+
 def calendar_context(question: str, item: Reading, chosen: Row) -> Row:
     """Preserve the premise alongside the selected literal in the public quote."""
     chosen = date_endpoint(question, item, chosen)
+    chosen = _entity_start(question, item, chosen)
+    chosen = subgroup_percentage(question, item, chosen)
     chosen = dated_premise(question, item, chosen)
     body = item.document["content"]
     if item.support <= 2 or item.span.score <= 4:
