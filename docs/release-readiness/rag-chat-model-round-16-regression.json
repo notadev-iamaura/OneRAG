@@ -1,0 +1,186 @@
+{
+  "scope": "previously_scored_round_16_regression_only",
+  "independent": false,
+  "release_eligible": false,
+  "model": "Gemma 4 12B IT Q4_K_M",
+  "gguf_sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+  "lock_sha256": "88ca222cc8e5aabee99f4ceec2eee82f41654c5b0d61589373c84bcd9ed5b163",
+  "runs": [
+    {
+      "name": "initial",
+      "commit": "621e3fc9b172c6403995fcbd6f84863e750c5bd3",
+      "code_sha256": "d70417d6473d9a27db87810d9c63e6cc002efbc72168927b1c546375e7a005c7",
+      "tydi": {
+        "grounded": 10,
+        "correct_abstention": 18,
+        "errors": 1,
+        "failures": {
+          "unsupported_answer": 2,
+          "answer_text": 4,
+          "no_retrieval": 1,
+          "citation_position": 1,
+          "abstained_with_answer": 1,
+          "wrong_passage": 3
+        },
+        "latency": {
+          "median_ms": 9689.92,
+          "p95_ms": 18212.89
+        },
+        "ranking_sha256": "b8bd83c75b1f54c39c9bef99683eaf1756b79aea8aa4c6e134026673f2d455a9",
+        "panel_sha256": "97b82b0f1efd5555a7f130513fc48e80aaabb08ef93e509813ba80ec74633582",
+        "positive_n": 20,
+        "negative_n": 20,
+        "indexed_positive_correct": 2,
+        "new_article_positive_correct": 8
+      },
+      "klue": {
+        "grounded": 25,
+        "correct_abstention": 32,
+        "errors": 1,
+        "failures": {
+          "abstained_with_answer": 6,
+          "unsupported_answer": 7,
+          "wrong_passage": 1,
+          "answer_text": 5,
+          "citation_position": 3,
+          "no_retrieval": 1
+        },
+        "latency": {
+          "median_ms": 11788.18,
+          "p95_ms": 17905.3
+        },
+        "ranking_sha256": "1fa4d29663392b6edf0da7cca70e47886be103e2a34de252cd89a85a181b50e9",
+        "panel_sha256": "2f5b1459b00adfbf5a2bbfe33e7cd013febfbfb1dc172da557ca87f89f85b7da",
+        "positive_n": 40,
+        "negative_n": 40
+      }
+    },
+    {
+      "name": "first_regression",
+      "commit": "3d4dfe8adf587199605e5388c7abbe6f8f3f8e65",
+      "code_sha256": "bad86068e29a414cf768f5bc5f66d61601566518fb906cb082528c63929ca19b",
+      "tydi": {
+        "grounded": 15,
+        "correct_abstention": 19,
+        "errors": 0,
+        "failures": {
+          "unsupported_answer": 1,
+          "answer_text": 2,
+          "citation_position": 1,
+          "abstained_with_answer": 1,
+          "wrong_passage": 1
+        },
+        "latency": {
+          "median_ms": 8762.99,
+          "p95_ms": 17644.9
+        },
+        "ranking_sha256": "9697019f47aa3da4fb1477edc489d9cbf93ec51e2a4b4d32bd8f2b43db2b527a",
+        "panel_sha256": "97b82b0f1efd5555a7f130513fc48e80aaabb08ef93e509813ba80ec74633582",
+        "positive_n": 20,
+        "negative_n": 20,
+        "indexed_positive_correct": 4,
+        "new_article_positive_correct": 11,
+        "from_previous": {
+          "gained": 6,
+          "lost": 0
+        }
+      },
+      "klue": {
+        "grounded": 31,
+        "correct_abstention": 38,
+        "errors": 1,
+        "failures": {
+          "abstained_with_answer": 5,
+          "answer_text": 2,
+          "wrong_passage": 1,
+          "citation_position": 1,
+          "no_retrieval": 1,
+          "unsupported_answer": 1
+        },
+        "latency": {
+          "median_ms": 13799.83,
+          "p95_ms": 22052.61
+        },
+        "ranking_sha256": "04b7c07cfe6a74cc5bcf18a7c88261e9e8339b2ebd74dae2bd0cafff55a95f64",
+        "panel_sha256": "2f5b1459b00adfbf5a2bbfe33e7cd013febfbfb1dc172da557ca87f89f85b7da",
+        "positive_n": 40,
+        "negative_n": 40,
+        "from_previous": {
+          "gained": 12,
+          "lost": 0
+        }
+      }
+    },
+    {
+      "name": "final_regression",
+      "commit": "7b4f2ecbef5e48b2a19689e4625e1e179b4ec4ff",
+      "code_sha256": "85f51bc4ceebb7736f3160c28741773da05bd4bae0e8be9974e6f53d3f31da7f",
+      "tydi": {
+        "grounded": 16,
+        "correct_abstention": 19,
+        "errors": 0,
+        "failures": {
+          "unsupported_answer": 1,
+          "answer_text": 2,
+          "abstained_with_answer": 1,
+          "wrong_passage": 1
+        },
+        "latency": {
+          "median_ms": 10362.88,
+          "p95_ms": 17627.7
+        },
+        "ranking_sha256": "9697019f47aa3da4fb1477edc489d9cbf93ec51e2a4b4d32bd8f2b43db2b527a",
+        "panel_sha256": "97b82b0f1efd5555a7f130513fc48e80aaabb08ef93e509813ba80ec74633582",
+        "positive_n": 20,
+        "negative_n": 20,
+        "indexed_positive_correct": 5,
+        "new_article_positive_correct": 11,
+        "from_previous": {
+          "gained": 1,
+          "lost": 0
+        }
+      },
+      "klue": {
+        "grounded": 33,
+        "correct_abstention": 38,
+        "errors": 1,
+        "failures": {
+          "abstained_with_answer": 4,
+          "wrong_passage": 1,
+          "answer_text": 1,
+          "citation_position": 1,
+          "no_retrieval": 1,
+          "unsupported_answer": 1
+        },
+        "latency": {
+          "median_ms": 13790.67,
+          "p95_ms": 20226.25
+        },
+        "ranking_sha256": "04b7c07cfe6a74cc5bcf18a7c88261e9e8339b2ebd74dae2bd0cafff55a95f64",
+        "panel_sha256": "2f5b1459b00adfbf5a2bbfe33e7cd013febfbfb1dc172da557ca87f89f85b7da",
+        "positive_n": 40,
+        "negative_n": 40,
+        "from_previous": {
+          "gained": 2,
+          "lost": 0
+        }
+      }
+    }
+  ],
+  "tydi_positive_split": {
+    "new_article_n": 13,
+    "indexed_only_article_n": 7
+  },
+  "interrupted_regression": {
+    "completed_dataset": "tydi",
+    "code_sha256": "49896f13ceaa9e0a1f836dab4ce9ab80adc55453757c0d9e1ae35a03c2c40df6",
+    "grounded": 15,
+    "correct_abstention": 19,
+    "errors": 0,
+    "positive_n": 20,
+    "negative_n": 20,
+    "klue_completed": false,
+    "reason": "conflicting_years_in_extended_quote",
+    "included_in_full_runs": false
+  }
+}
