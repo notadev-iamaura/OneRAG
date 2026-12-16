@@ -435,9 +435,130 @@ def linked_count(question: str, item: Reading) -> Row | None:
     return {**vars(span), "quote": quote, "quote_start": left, "quote_end": end}
 
 
+def founding_record(question: str, item: Reading, row: Row) -> Row | None:
+    """Keep the creation of an acquired company distinct from its subsequent sale."""
+    request = re.fullmatch(
+        r"([가-힣A-Za-z0-9 ]{2,34}?)[이가은는]\s+인수한\s+(?:회사|기업|브랜드)[가의]?\s*"
+        r"(?:창설|창립|설립)(?:된|한)?\s*(?:연도|해|년도|시기)[는가]?\s*(?:언제(?:인가요?|입니까)?)?[?？]?",
+        question.strip(),
+    )
+    if not request or not re.fullmatch(r"\d{4}년", row["answer"]):
+        return row
+    buyer = request[1].strip()
+    tail = row["quote"][row["end"] - row["quote_start"] :]
+    if not re.match(r"(?:에)?\s+" + re.escape(buyer) + r"에(?:게)?\s+인수(?:된|됐|되었)", tail):
+        return row
+    # At this point the selected literal explicitly dates the acquisition.
+    # Only return an older founding year tied to a single named company.
+    if item.support <= 0 or re.search(r"아니|무산|정정|부인|예정|검토", row["quote"]):
+        return None
+    body = item.document["content"]
+    preceding = body[: row["start"]]
+    entries = list(
+        re.finditer(
+            r"(?:^|[.!?。\n])\s*([가-힣A-Za-z0-9]{2,24})[은는이가]\s+(\d{4}년)(?:에)?\s*(?:창설|창립|설립)(?:돼|되어|됐|되었|했)",
+            preceding,
+        )
+    )
+    if len(entries) != 1:
+        return None
+    entry = entries[0]
+    name = entry[1]
+    left = entry.start(1)
+    quote = body[left : row["quote_end"]]
+    if (
+        not name
+        or name == buyer
+        or name not in item.document["title"]
+        or body.count(name) < 2
+        or len(re.findall(r"\d{4}년(?:에)?\s*(?:창설|창립|설립)", body)) != 1
+        or entry[2] >= row["answer"]
+        or len(quote) > 350
+        or re.search(
+            r"아니|정정|설립설|추정|의혹|다른\s*(?:회사|기업)|자회사|전신|합병|분사|매각", quote
+        )
+        or len(re.findall(r"인수(?:된|됐|되었|했다|한)", quote)) != 1
+    ):
+        return None
+    return {
+        **row,
+        "answer": entry[2],
+        "start": entry.start(2),
+        "end": entry.end(2),
+        "quote_start": left,
+        "quote": quote,
+    }
+
+
+def _outcome(question: str, item: Reading, row: Row) -> Row | None:
+    """Anchor an ambiguous list of winners to its explicit final outcome."""
+    answer, quote = row["answer"], row["quote"]
+    title = item.document["title"]
+    if (
+        item.support <= 2
+        or item.span.score < 8
+        or item.span.answer != answer
+        or not 2 <= len(title) <= 64
+        or not question.startswith(title + " ")
+        or not re.search(r"우승팀|우승자|우승한\s*(?:팀|사람|선수)", question)
+        or re.search(r"예선|각각|공동|리그별|역대|준우승", question)
+        or not re.fullmatch(r"[가-힣A-Za-z0-9 ]{2,40}", answer)
+        or quote.count(answer) < 2
+        or quote.count("우승") < 2
+        or not re.search(r"우승[을를]\s*차지했다[.]$", quote)
+    ):
+        return None
+    body = item.document["content"]
+    right = row["quote_end"]
+    rest = body[right : right + 200]
+    result = re.match(
+        r"(?:\s+[^.?!。\n]{1,72}[.。])?\s+(?:이로써|그 결과|이에 따라)\s+("
+        + re.escape(answer)
+        + r")[은는이가]\s+[^.?!。\n]{0,64}우승을\s*차지(?:했|하게\s*되었)다[.]",
+        rest,
+    )
+    if not result or re.search(
+        r"준우승|아니|항의|취소|무효|번복|오보|정정|다른 대회|이듬해|다음 시즌", result[0]
+    ):
+        return None
+    if re.search(r"\d{4}년(?!\s*이후)", result[0]) or len(quote) + result.end() > 480:
+        return None
+    # Historical comparisons can introduce an earlier year. Do not
+    # attribute that year to the current result. Anchor the quote to the
+    # event header in the original passage, or retain the existing citation.
+    left = row["quote_start"]
+    event_years = set(re.findall(r"(?<!\d)\d{4}년", question))
+    if event_years and not all(year in quote for year in event_years):
+        if (
+            len(event_years) != 1
+            or not all(year in title for year in event_years)
+            or not body.lstrip().startswith(title)
+            or right + result.end() > 480
+            or re.search(r"취소|오보|정정|무효|철회|불명|명칭 변경", body[:left])
+        ):
+            return None
+        left = len(body) - len(body.lstrip())
+        if not 0 <= left < row["start"]:
+            return None
+    start = right + result.start(1)
+    return safe_mention(
+        item.document,
+        row,
+        {
+            **row,
+            "start": start,
+            "end": right + result.end(1),
+            "quote_start": left,
+            "quote": body[left : right + result.end()],
+            "quote_end": right + result.end(),
+        },
+    )
+
+
 def record_evidence(question: str, item: Reading, row: Row) -> Row:
     return (
-        _episode(question, item, row)
+        _outcome(question, item, row)
+        or _episode(question, item, row)
         or _appointment(question, item, row)
         or _adjacent_date(question, item, row)
         or _issuer(question, item, row)

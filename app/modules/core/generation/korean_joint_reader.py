@@ -51,7 +51,7 @@ from .korean_question_constraints import (
     relation_supported,
     uncertain_date,
 )
-from .korean_record_evidence import linked_count, record_evidence, term_origin
+from .korean_record_evidence import founding_record, linked_count, record_evidence, term_origin
 from .korean_source_focus import (
     agreed_source,
     asked_extent,
@@ -756,18 +756,24 @@ def _remaining_share(question: str) -> bool:
     )
 
 
+def _survey_count(question: str, item: Reading) -> Row | None:
+    if (
+        "%" not in question
+        or _remaining_share(question)
+        or _COMPARISON.search(question)
+        or missing_subject(question, item.document["title"], item.document["content"])
+    ):
+        return None
+    return linked_count(question, item)
+
+
 def resolve(
     question: str, readings: list[Reading], refs: dict[str, Sentence], raw: str
 ) -> Row | None:
     if raw.strip() == "NONE":
         item = readings[0]
-        if (
-            not _remaining_share(question)
-            and not _COMPARISON.search(question)
-            and not missing_subject(question, item.document["title"], item.document["content"])
-        ):
-            if count := linked_count(question, item):
-                return _finalize(question, item, count, keep_position=True)
+        if count := _survey_count(question, item):
+            return _finalize(question, item, count, keep_position=True)
         if (
             _remaining_share(question)
             or not supported_focus(question, item)
@@ -854,8 +860,15 @@ def _finalize(
     selected = calendar_context(question, item, selected)
     selected = statement_scope(question, item, selected)
     selected = record_evidence(question, item, selected)
+    found = founding_record(question, item, selected)
+    if found is None:
+        return None
+    selected = found
     selected = complete_definition(question, item, selected) or selected
     if selected["start"] == item.span.start and selected["answer"] == item.span.answer:
+        # Even when both readers agree, the selected sentence can contain
+        # only the survey percentage, not the condition from the question.
+        selected = _survey_count(question, item) or selected
         selected = direct_definition(question, item) or selected
     if _inside_identifier(doc["content"], selected["start"], selected["end"]):
         raise ValueError("The selected answer splits an identifier or number")

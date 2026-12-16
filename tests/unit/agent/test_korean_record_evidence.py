@@ -6,7 +6,11 @@ import pytest
 
 from app.modules.core.generation.korean_calendar_evidence import dated_usage
 from app.modules.core.generation.korean_joint_reader import Reading, prompt, resolve
-from app.modules.core.generation.korean_record_evidence import linked_count, term_origin
+from app.modules.core.generation.korean_record_evidence import (
+    linked_count,
+    record_evidence,
+    term_origin,
+)
 from app.modules.core.generation.korean_source_focus import agreed_source, named_death_record
 from app.modules.core.generation.korean_span_reader import _cited_span
 
@@ -192,8 +196,6 @@ def test_duration_ends_at_its_unit_only_with_corroboration():
 
 
 def test_use_a_numbered_episode_over_a_list_but_preserve_uncertainty():
-    from app.modules.core.generation.korean_record_evidence import record_evidence
-
     text = "호수, 다솜 등이 출연한다. 다솜은 2회에 출연할 예정이다."
 
     def check(text, q):
@@ -307,3 +309,81 @@ def test_short_form_needs_an_explicit_alias_before_extending_a_definition():
     assert got["answer"] == answer + "를 뜻한다" and got["quote"] == text
     z = passage(text.replace("구름이라고도", "하늘이라고도"), answer, title="구름장치")
     assert ask(z, q, answer)["answer"] == answer
+
+
+def test_acquisition_year_cannot_stand_in_for_founding_year():
+    text = (
+        "가람인쇄는 동네 회사다. 가람인쇄는 1961년 설립됐다. 2002년 누리산업에 인수된 뒤 성장했다."
+    )
+    item = passage(text, "2002년", title="가람인쇄의 역사")
+    q = "누리산업이 인수한 회사가 설립된 해는?"
+    got = ask(item, q, "2002년")
+    assert got["answer"] == "1961년"
+    assert "가람인쇄는 1961년" in got["quote"] and "누리산업에 인수" in got["quote"]
+    assert ask(item, "가람인쇄가 인수된 해는?", "2002년")["answer"] == "2002년"
+    for other in (
+        text.replace("1961", "2014"),
+        text.replace("설립됐다", "출범을 검토했다"),
+        text.replace("성장했다", "것이 아니라 독립했다"),
+        text.replace("가람인쇄는 동네 회사다.", "다른기업은 1960년 창립했다."),
+        text.replace("설립됐다", "설립됐다는 추정이 있다"),
+    ):
+        assert ask(passage(other, "2002년", title="가람인쇄의 역사"), q, "2002년") is None
+    assert ask(replace(item, support=0), q, "2002년") is None
+
+
+def test_confirm_the_same_winner_in_the_outcome_when_multiple_trophies_are_named():
+    title = "가람 대회"
+    question = title + " 우승팀은 누구인가?"
+    first = "지역 우승팀 새벽과 북부 우승팀 소리가 경기를 치렀고 새벽이 우승을 차지했다."
+    last = " 이로써 새벽은 세 번째 우승을 차지했다."
+    text = first + last
+
+    def result(article):
+        row = passage(article, "새벽", title=title)
+        candidate = _cited_span(article, 0, "p", first.rindex("새벽"), first.rindex("새벽") + 2, 13)
+        return record_evidence(question, replace(row, span=candidate), vars(candidate))
+
+    got = result(text)
+    assert got["answer"] == text[got["start"] : got["end"]] == "새벽"
+    assert got["quote"] == text and got["start"] == text.rindex("새벽")
+    for end in (
+        last.replace("새벽", "소리"),
+        last.replace("세 번째", "다른 대회"),
+        last.replace("세 번째", "2023년"),
+        " 대회가 무효가 됐다." + last,
+    ):
+        assert result(first + end)["quote"] == first
+
+
+def test_historical_result_requires_the_current_year_in_the_passage_itself():
+    from app.modules.core.agent.extractive_reader import _quantity_conflict
+
+    title = "2022년 가람 대회"
+    q = title + " 우승팀은 누구인가?"
+    header = title + "는 3월에 열렸다. "
+    first = "지역 우승팀 새벽과 북부 우승팀 소리가 경기를 치렀고 새벽이 우승을 차지했다."
+    last = " 이로써 새벽은 2010년 이후 첫 우승을 차지했다."
+    for prefix in (header, "2020년 가람 대회가 열렸다. ", "", header + "결과는 무효다. "):
+        text = prefix + first + last
+        row = passage(text, "새벽", title=title)
+        i = len(prefix) + first.rindex("새벽")
+        span = _cited_span(text, 0, "p", i, i + 2, 13)
+        result = record_evidence(q, replace(row, span=span), vars(span))
+        assert not _quantity_conflict(q, result["quote"])
+        assert result["quote"] == text[result["quote_start"] : result["quote_end"]]
+        if prefix == header:
+            assert result["quote"] == text and result["start"] == text.rindex("새벽")
+        else:
+            assert result["quote"] == first and result["start"] == i
+
+
+def test_survey_count_and_numeric_premise_share_the_same_quote_for_agreement():
+    q = "5% 정도 할인되는 상품을 추천한 사람 수는?"
+    text = "응답자들은 할인 상품을 추천했다. 누리 상품이 12명(40%)의 선택을 받았다. 5% 안팎의 할인을 기대할 수 있다는 이유에서다."
+    item = passage(text, "12명")
+    for literal in ("[2] 12명", "NONE"):
+        result = resolve(q, [item], prompt(q, [item])[1], literal)
+        assert result["answer"] == "12명" and result["quote"] == text
+    different = passage(text.replace("5%", "7%"), "12명")
+    assert "7%" not in ask(different, q, "12명")["quote"]
