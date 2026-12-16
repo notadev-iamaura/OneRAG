@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from .korean_adjudication import _sentences
 from .korean_fact_scope import distance_bound
+from .korean_question_constraints import category_only
 
 if TYPE_CHECKING:
     from .korean_joint_reader import Reading, Row
@@ -643,6 +644,35 @@ def predicate_span(question: str, item: Reading, selected: Row) -> Row:
     start, end = selected["start"], selected["end"]
     if item.support <= 0:
         return selected
+    # A policy may aim to promote an activity, not just the object of the activity.
+    if (
+        re.search(r"활성화|촉진|장려|확대", question)
+        and re.search(r"무엇|것은|대상", question)
+        and not re.search(r"누가|어느|주체|아닌|제외", question)
+        and selected["answer"] == item.span.answer
+        and item.span.score > 4
+    ):
+        for alt in item.alternatives:
+            if (
+                alt.score > 4
+                and selected["quote_start"]
+                <= alt.start
+                <= start
+                < end
+                < alt.end
+                <= selected["quote_end"]
+                and re.fullmatch(
+                    r"[가-힣]{2,10}의\s+"
+                    + re.escape(answer)
+                    + r"\s+(?:창출|확대|개발|생산|수출|투자|확보|공급|이용)",
+                    alt.answer,
+                )
+                and re.match(
+                    r"[을를]\s*(?:촉진|장려|활성화|확대)하기\s*위",
+                    item.document["content"][alt.end :],
+                )
+            ):
+                return {**selected, "start": alt.start, "end": alt.end, "answer": alt.answer}
     # A sentence can chain several causes. Prefer the actor and action
     # directly modifying the named event to an earlier background clause.
     event = re.match(r"^([\w ]{2,32}?)[이가]\s+(?:일어난|발생한|생긴)\s+(?:이유|원인)", question)
@@ -905,6 +935,17 @@ def statement_scope(question: str, item: Reading, selected: Row) -> Row:
 def asked_extent(question: str, item: Reading, selected: Row) -> int | None:
     """Return the length of a complete date or count when followed by a redundant qualifier."""
     answer = selected["answer"]
+    if item.support > 2 and re.search(r"(?:사용|이용|활용).*?(?:수단|방식|기법|기술)", question):
+        # Keep an acronym and its original expansion together. A generic
+        # label outside the parentheses is not part of the technology name.
+        method = re.fullmatch(
+            r"([A-Z]{2,8})\(([A-Za-z -]{3,64})\)\s+(?:업데이트\s+)?(?:기법|방식|기술)", answer
+        )
+        if (
+            method
+            and "".join(w[0] for w in re.findall(r"[A-Za-z]+", method[2])).upper() == method[1]
+        ):
+            return method.end(2) + 1
     if (
         re.search(r"누가|누구", question)
         and not re.search(r"원어|표기|영어|영문|외국어|별명|본명", question)
@@ -1008,6 +1049,7 @@ def agreed_source(question: str, readings: list[Reading]) -> Reading | None:
         for item in readings
         if item.document["title"] == top.document["title"]
         and item.span.answer == top.span.answer
+        and not category_only(question, item.span.quote)
         and item.support >= 2
         and (item.span.score >= 12 or _explicit_end(question, item))
     ]

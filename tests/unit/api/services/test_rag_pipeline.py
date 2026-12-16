@@ -2493,6 +2493,34 @@ class TestExecuteAgentMode:
         assert result["metadata"]["steps_taken"] == 3
 
 
+@pytest.mark.parametrize("kind", ["intact", "hidden", "changed", "length", "unquoted", "retracted", "wrong"])
+def test_only_unmasked_direct_speech_can_retain_original_offsets(kind):
+    from app.api.services.pipeline.generation_stage import _unchanged_speech
+
+    speech = "“기차표의 문의가 늘었습니다.”"
+    text = "김하늘 담당자는 " + speech + "라고 밝혔다."
+    if kind == "unquoted":
+        text = text.replace("“", "").replace("”", "")
+    if kind == "retracted":
+        text += " 이후 이를 철회했다."
+    start = text.index("기차표")
+    public = text.replace("김하늘", "김**")
+    if kind == "hidden":
+        public = public.replace("기차표", "***")
+    if kind == "changed":
+        public = public.replace("문의", "**")
+    if kind == "length":
+        public = public.replace("김**", "익명")
+    positions = [40, 40 + start, 43 + start, 40 + len(text)]
+    if kind == "wrong":
+        positions[1] += 1
+    result = _unchanged_speech(text, public, "기차표", positions)
+    if kind == "intact":
+        assert result == (speech, 40 + text.index(speech), 40 + text.index(speech) + len(speech))
+    else:
+        assert result is None
+
+
 class TestExecuteSQLSearch:
     """_execute_sql_search 메서드 테스트"""
 

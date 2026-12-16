@@ -50,6 +50,7 @@ from .korean_question_constraints import (
     relation_supported,
     uncertain_date,
 )
+from .korean_record_evidence import record_evidence, term_origin
 from .korean_source_focus import (
     agreed_source,
     asked_extent,
@@ -843,6 +844,7 @@ def _finalize(
         selected = _best_mention(question, item, selected)
     selected = calendar_context(question, item, selected)
     selected = statement_scope(question, item, selected)
+    selected = record_evidence(question, item, selected)
     selected = complete_definition(question, item, selected) or selected
     if selected["start"] == item.span.start and selected["answer"] == item.span.answer:
         selected = direct_definition(question, item) or selected
@@ -1046,6 +1048,8 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
         return _finalize(question, first, heading)
     if definition := unit_definition(question, readings):
         return _finalize(question, *definition, keep_position=True)
+    if origin := term_origin(question, readings):
+        return _finalize(question, origin, vars(origin.span), keep_position=True)
     agreed = agreed_source(question, readings)
     if not _remaining_share(question) and confident(question, first, tuple(readings[1:])):
         if agreed:

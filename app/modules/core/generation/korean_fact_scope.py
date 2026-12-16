@@ -89,6 +89,46 @@ def _different_event(
     stated = re.match(r"\s+" + office + r"(?:[은는이가의]|[,.\s])", after)
     if requested and stated and requested[1] != stated[1] and requested[1] not in quote:
         return True
+    if (
+        re.search(r"(?:책|작품|소설|영화)(?:의)?\s*제목", question)
+        and not re.search(r"별명|별칭|애칭", question)
+        and re.match(r"(?:이?라는|이?란)\s*(?:별명|별칭|애칭)", after)
+    ):
+        return True
+    family = re.match(
+        r"^([\w ]{2,30}?)의\s+(?:OS\s*|운영\s*체제\s*)?(?:계열|분류|종류)[은는이가]", question
+    )
+    if (
+        family
+        and answer == title
+        and family[1] not in title
+        and family[1] not in quote
+        and re.search(r"말한다|뜻한다|가리킨다|의미한다", quote)
+    ):
+        return True
+    if (
+        "건국" in question
+        and "건국" not in quote
+        and re.search(r"입헌군주국|입헌군주제|정권\s*교체|개헌|체제\s*전환|왕조\s*교체", quote)
+        and not re.search(r"헌법|입헌|군주|정권|왕조", question)
+    ):
+        return True
+    rename = re.match(r"^([가-힣]{2,12})[이가은는]\s*(?:이름|명칭|국호)[을를]?\s*바", question)
+    if (
+        rename
+        and rename[1] not in title
+        and rename[1] not in quote
+        and re.match(r"\s*[\w ]{2,28}(?:으)?로\s*(?:이름|명칭|국호)[을를]?\s*바", after)
+    ):
+        return True
+    if (
+        re.search(r"(?:거리|길이)[는가은이]?\s*(?:얼마|몇\s*(?:미터|km)|[?？])", question)
+        and not re.search(r"시간|소요|걸리|차로|몇\s*분|도보", question)
+        and re.fullmatch(
+            r"(?:(?:차량|자동차|도보|차)(?:으)?로\s*)?\d+\s*(?:분|시간)\s*거리", answer
+        )
+    ):
+        return True
     if re.search(r"(?:대회|회의|행사|축제|공연)에서\s+자기소개", question):
         if not re.search(r"자기\s*소개|자신을\s*소개|본인을\s*소개", quote):
             return True

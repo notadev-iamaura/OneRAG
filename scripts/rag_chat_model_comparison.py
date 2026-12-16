@@ -82,6 +82,8 @@ def code_hash() -> str:
         "scripts/rag_growth_profile.py",
         "scripts/rag_growth_local.py",
         "app/api/services/source_contract.py",
+        "app/api/services/pipeline/generation_stage.py",
+        "app/modules/core/privacy/masker.py",
         "app/api/services/chat_service.py",
         "app/modules/core/routing/rule_manager.py",
         "app/modules/core/routing/rule_based_router.py",
@@ -96,6 +98,7 @@ def code_hash() -> str:
     for name in (
         "korean_calendar_evidence",
         "korean_definition_evidence",
+        "korean_record_evidence",
         "korean_joint_reader",
         "korean_literal_choice",
         "tydi_evidence_spans",

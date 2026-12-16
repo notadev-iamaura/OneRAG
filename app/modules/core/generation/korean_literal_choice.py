@@ -454,6 +454,8 @@ def _corroborated_subphrase(question: str, item: Reading, generated: Row) -> Row
         )
     elif not left and right == "째" and re.fullmatch(r"\d+(?:일|주|년|개월)", span.answer):
         keep = bool(re.search(r"며칠|몇\s*(?:일|주|년|개월)|햇수", question))
+    elif not left and right == "간" and re.fullmatch(r"\d+\s*(?:일|주|년|개월)", span.answer):
+        keep = bool(re.search(r"임기|재임\s*기간|지속\s*기간|계약\s*기간", question))
     elif _DATE.search(question) or "며칠에" in question:
         keep = bool(
             not right

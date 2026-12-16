@@ -128,6 +128,15 @@ def partial_relief(question: str, quote: str) -> bool:
 def incompatible(question: str, quote: str, title: str, body: str) -> bool:
     if numbered_office(question, quote) is False or partial_relief(question, quote):
         return True
+    # A nearby landmark in another city cannot supply a count for the named river.
+    river = re.match(r"^([가-힣]{2,12})\s+강(?:에는|에|의|에서)\s+", question)
+    if (
+        river
+        and re.search(r"몇|수는|개수", question)
+        and river[1] + "강" not in "".join((title + " " + body).split())
+        and re.search(r"(?<!\w)[가-힣]{2,12}\s+강[이가은는]", body)
+    ):
+        return True
     if re.search(r"공식\s*(?:종교|언어|명칭|입장|발표|기록)", question) and not re.search(
         r"공식|국교|공용어|법정|정식", quote
     ):
