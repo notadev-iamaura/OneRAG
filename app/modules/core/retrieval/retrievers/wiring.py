@@ -116,6 +116,7 @@ def build_retriever_from_config(
                 bm25_index = BM25Index(
                     tokenizer=tokenizer,  # type: ignore[arg-type]
                     linked_titles=config.get("bm25", {}).get("linked_titles", False),
+                    prefer_exact_mentions=config.get("bm25", {}).get("prefer_exact_mentions") is True,
                 )
                 hybrid_merger = HybridMerger(
                     alpha=config.get("hybrid_search", {}).get("default_alpha", 0.6)

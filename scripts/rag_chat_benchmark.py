@@ -7,13 +7,16 @@ import asyncio
 import json
 import os
 import time
+from math import ceil
 from pathlib import Path
+from statistics import median
 from typing import Any
 
-from scripts.rag_chat_panels import LOCK, rebuild
+from scripts.rag_chat_mixed_klue import MIXED_SHA, mixed_panel
+from scripts.rag_chat_panels import INDEXED_ROUNDS, LOCK, rebuild, rebuild_round, reservation_sha
 from scripts.rag_evidence_product_smoke import chat_client
 from scripts.rag_growth_ko_eval import checked_span, grade, write_new
-from scripts.rag_growth_local import Corpus, file_sha256
+from scripts.rag_growth_local import Corpus, agent_sha256, file_sha256
 from scripts.rag_growth_profile import EncoderOnly, PublicArticleRetriever
 from scripts.rag_growth_tydi_ko import encode, sha
 
@@ -161,8 +164,84 @@ def model_files(directory: Path) -> dict[str, str]:
     }
 
 
+def benchmark_panel(
+    dataset: str, source: Path, *, round_name: str | None = None, wiki_source: Path | None = None
+) -> tuple[Row, str]:
+    """Require pinned inputs and distinguish the original validation panel from train replays."""
+    if round_name is None:
+        if wiki_source is not None:
+            raise ValueError("Unexpected Wikipedia background for the original benchmark")
+        return rebuild(dataset, source), file_sha256(LOCK)
+    if dataset == "klue" and round_name in ("round-4", *INDEXED_ROUNDS):
+        if wiki_source is None:
+            raise ValueError("Mixed KLUE requires a Wikipedia background table")
+        name = "mixed-4" if round_name == "round-4" else round_name
+        panel = mixed_panel(source, wiki_source, round_name=name)
+        return panel, MIXED_SHA if name == "mixed-4" else reservation_sha(name)
+    if wiki_source is not None:
+        raise ValueError("Wikipedia background is only valid for mixed KLUE")
+    return rebuild_round(round_name, dataset, source), reservation_sha(round_name)
+
+
+def code_hash() -> str:
+    """Bind each receipt to the code that loaded, searched, answered and graded the panel."""
+    root = Path(__file__).resolve().parents[1]
+    files = (
+        "scripts/rag_chat_benchmark.py",
+        "scripts/rag_chat_panels.py",
+        "scripts/rag_chat_mixed_klue.py",
+        "scripts/rag_evidence_holdouts.py",
+        "scripts/rag_evidence_holdouts_verify.py",
+        "scripts/rag_evidence_product_smoke.py",
+        "scripts/rag_growth_gate.py",
+        "scripts/rag_growth_ko_eval.py",
+        "scripts/rag_growth_local.py",
+        "scripts/rag_growth_profile.py",
+        "scripts/rag_growth_tydi_ko.py",
+        "scripts/rag_growth_tydi_ko_transfer_panels.py",
+        "app/config/routing_rules_v2.yaml",
+        "app/api/services/source_contract.py",
+        "app/api/services/pipeline/generation_stage.py",
+        "app/api/services/chat_service.py",
+        "app/modules/core/agent/extractive_reader.py",
+        "app/modules/core/privacy/masker.py",
+        "app/modules/core/routing/rule_manager.py",
+        "app/modules/core/routing/rule_based_router.py",
+        "app/modules/core/retrieval/bm25_engine/index.py",
+        "app/modules/core/retrieval/bm25_engine/linked_titles.py",
+        "app/modules/core/retrieval/bm25_engine/tokenizer.py",
+        "app/modules/core/retrieval/retrievers/korean_hybrid_passage.py",
+        "app/modules/core/retrieval/retrievers/local_span_retriever.py",
+        "app/modules/core/generation/korean_span_reader.py",
+        "app/modules/core/generation/korean_evidence_selection.py",
+        "app/modules/core/generation/korean_evidence_safety.py",
+        "app/modules/core/generation/korean_corroborated_evidence.py",
+        "app/modules/core/generation/passage_sufficiency.py",
+    )
+    digests = {key: file_sha256(root / key) for key in files}
+    return str(sha(encode({"agent": agent_sha256(), "files": digests})))
+
+
+def latency(rows: list[Row]) -> Row:
+    times = sorted(row["latency_ms"] for row in rows)
+    return {"median_ms": round(median(times), 2), "p95_ms": times[ceil(0.95 * len(times)) - 1]}
+
+
+def passes(report: Row) -> bool:
+    """Never trade one stratum for the other or round a near miss up to 80%."""
+    old, new = report["baseline"], report["candidate"]
+    for group in ("answerable", "unanswerable"):
+        n, correct = old[group]["n"], new[group]["correct"]
+        if n <= 0 or new[group]["n"] != n or 5 * correct < 4 * n or correct < old[group]["correct"]:
+            return False
+    return bool(new["statuses"].get("error", 0) <= old["statuses"].get("error", 0))
+
+
 async def run(args: argparse.Namespace) -> Row:
-    panel = rebuild(args.dataset, args.source)
+    revision = code_hash()
+    panel, lock_sha = benchmark_panel(
+        args.dataset, args.source, round_name=args.round, wiki_source=args.wiki_source
+    )
     docs = panel["corpus"]
     models = {"reader": model_files(args.reader_dir), "verifier": model_files(args.verifier_dir)}
     if args.dataset == "tydi":
@@ -175,6 +254,7 @@ async def run(args: argparse.Namespace) -> Row:
         top_k = 3
     else:
         retriever = PublicArticleRetriever(Corpus(docs), {d["id"]: d["content"] for d in docs})
+        retriever.corpus.index.prefer_exact_mentions = args.prefer_exact_mentions
         top_k = 1
     reader = {
         "implementation": "ko_encoder",
@@ -189,22 +269,36 @@ async def run(args: argparse.Namespace) -> Row:
         arms.append(rows)
         if args.details:
             write_new(args.details / f"{args.dataset}.{policy}.json", rows)
+    if revision != code_hash():
+        raise ValueError("Benchmark code changed during inference")
+    report = paired_report(panel, *arms)
     return {
         "dataset": args.dataset,
+        "round": args.round,
+        "code_sha256": revision,
+        "scope": "regression" if args.round else "original",
+        "prefer_exact_mentions": args.prefer_exact_mentions,
+        "latency": {name: latency(rows) for name, rows in zip(POLICIES, arms, strict=True)},
+        "quality_gate": passes(report) and not any(
+            report[key]["statuses"].get("error", 0) for key in ("baseline", "candidate")
+        ),
         "device": args.device,
         "top_k": top_k,
         "policies": list(POLICIES),
         "weights": models,
         "panel_sha256": sha(encode(panel)),
-        "lock_sha256": file_sha256(LOCK),
+        "lock_sha256": lock_sha,
         "benchmark_sha256": file_sha256(Path(__file__)),
-        **paired_report(panel, *arms),
+        **report,
     }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", choices=("klue", "tydi"), required=True)
+    parser.add_argument("--round", choices=[f"round-{i}" for i in range(1, 17)])
+    parser.add_argument("--wiki-source", type=Path, help="Pinned background for KLUE rounds 4–16")
+    parser.add_argument("--prefer-exact-mentions", action="store_true", help="Both KLUE arms only")
     for key in ("source", "reader-dir", "verifier-dir", "output"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--embedding-dir", type=Path)
@@ -213,6 +307,11 @@ def main() -> int:
         "--details", type=Path, help="Optional private directory for answers and excerpts"
     )
     args = parser.parse_args()
+    mixed = args.dataset == "klue" and args.round in ("round-4", *INDEXED_ROUNDS)
+    if mixed != (args.wiki_source is not None):
+        parser.error("Provide --wiki-source exactly for KLUE rounds 4–16")
+    if args.dataset != "klue" and args.prefer_exact_mentions:
+        parser.error("--prefer-exact-mentions requires KLUE")
     if args.dataset == "tydi" and not args.embedding_dir:
         parser.error("Provide a local E5 directory for TyDi")
     if args.output.exists() or (
@@ -231,7 +330,8 @@ def main() -> int:
     print(json.dumps(report["candidate"], indent=2))
     if any(report[key]["statuses"].get("error", 0) for key in ("baseline", "candidate")):
         return 2
-    return 0 if report["candidate"]["both_at_least_80"] else 1
+    passed = report["quality_gate"] if args.round else report["candidate"]["both_at_least_80"]
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

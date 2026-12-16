@@ -2366,6 +2366,49 @@ class TestBuildResult:
 
 class TestExecuteAgentMode:
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("change", ["attribution", "answer", "denied", "private_path"])
+    async def test_public_speech_only_retains_verified_offsets(
+        self, mock_config, mock_modules, change
+    ) -> None:
+        speech = "“행사는 금요일입니다.”"
+        text = "김하늘은 " + speech + ("라고 한 적이 없다." if change == "denied" else "라고 밝혔다.")
+        if change == "private_path":
+            text += " /private/secret.txt"
+        pos = text.index("금요일")
+        agent = AsyncMock()
+        agent.run.return_value = SimpleNamespace(
+            answer="금요일",
+            sources=[{"title": "기사", "cited_sentences": [text], "quote_start": 17,
+                      "quote_end": 17 + len(text), "answer_start": 17 + pos, "answer_end": 20 + pos}],
+            success=True, steps_taken=1, total_time=.1, tools_used=["search_weaviate"],
+            stop_reason="completed", grounding_status="verified_quotes",
+        )
+        mock_modules["agent_orchestrator"] = agent
+        pipeline = RAGPipeline(config=mock_config, **mock_modules)
+        masker = MagicMock()
+        masker.mask_filename.side_effect = str
+        masker.mask_text.side_effect = lambda s: s.replace("김하늘", "김**").replace(
+            "금요일", "***" if change == "answer" else "금요일"
+        )
+        pipeline.privacy_masker = masker
+        result = await pipeline._execute_agent_mode("행사일?", "test", time.time())
+        if change == "private_path":
+            assert not result["sources"] and result["metadata"]["grounding_status"] == "invalid_citation"
+            return
+        detail = result["sources"][0].additional_metadata
+        assert "김하늘" not in str(detail)
+        if change == "attribution":
+            chunk = " " * 17 + text
+            assert detail["cited_sentences"] == [speech]
+            assert chunk[detail["quote_start"]:detail["quote_end"]] == speech
+            assert chunk[detail["answer_start"]:detail["answer_end"]] == result["answer"]
+            assert detail["offset_basis"] == "retrieved_chunk"
+        else:
+            assert "answer_start" not in detail and "offset_basis" not in detail
+            if change == "answer":
+                assert "금요일" not in str(detail) and result["answer"] == "***"
+
+    @pytest.mark.asyncio
     async def test_filtered_citation_cannot_be_reported_as_verified(
         self, mock_config, mock_modules
     ) -> None:
@@ -2491,6 +2534,34 @@ class TestExecuteAgentMode:
         assert result["sources"][2].additional_metadata == {}
         assert result["metadata"]["mode"] == "agent"
         assert result["metadata"]["steps_taken"] == 3
+
+
+@pytest.mark.parametrize("kind", ["intact", "hidden", "changed", "length", "unquoted", "retracted", "wrong"])
+def test_only_unmasked_direct_speech_can_retain_original_offsets(kind):
+    from app.api.services.pipeline.generation_stage import _unchanged_speech
+
+    speech = "“기차표의 문의가 늘었습니다.”"
+    text = "김하늘 담당자는 " + speech + "라고 밝혔다."
+    if kind == "unquoted":
+        text = text.replace("“", "").replace("”", "")
+    if kind == "retracted":
+        text += " 이후 이를 철회했다."
+    start = text.index("기차표")
+    public = text.replace("김하늘", "김**")
+    if kind == "hidden":
+        public = public.replace("기차표", "***")
+    if kind == "changed":
+        public = public.replace("문의", "**")
+    if kind == "length":
+        public = public.replace("김**", "익명")
+    positions = [40, 40 + start, 43 + start, 40 + len(text)]
+    if kind == "wrong":
+        positions[1] += 1
+    result = _unchanged_speech(text, public, "기차표", positions)
+    if kind == "intact":
+        assert result == (speech, 40 + text.index(speech), 40 + text.index(speech) + len(speech))
+    else:
+        assert result is None
 
 
 class TestExecuteSQLSearch:

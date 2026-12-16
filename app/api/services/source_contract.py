@@ -36,6 +36,13 @@ _SOURCE_URI_KEYS = (
 _SOURCE_ID_KEYS = ("source_id", "citation_id", "id", "_id")
 # Only literal closing tags in quoted prose, never an exception for file/URI fields.
 _CITATION_FORMATTING = re.compile(r"</(?:b|i|strong|em)>", re.IGNORECASE | re.ASCII)
+# Only a labelled transcription in running text. Require at least one
+# phonetic character, no separators inside, and a closed phrase after it.
+_PRONUNCIATION = re.compile(
+    r"(?<![\w/\\])(?:IPA|English|발음|국제 음성 기호)[:：][ \t]{1,8}"
+    r"/(?=[a-zæœøðŋθˈˌː]{0,47}[\u0250-\u02af])[a-zæœøðŋθ\u0250-\u02afˈˌː]{2,48}/"
+    r"(?=[ \t]{0,4}(?:[,;][ \t]|[)）]))"
+)
 # A measured rate in prose is allowed in excerpts, even though it contains "/".
 _MEASURED_RATE = re.compile(r"(?<![\w/])\d+(?:[.,]\d+)?\s*(?:mm|cm|km|m|g|kg|MB|GB)/(?:ms|s|min|h)(?![\w/])")
 _PUBLIC_WEB_LINK = re.compile(r"""https?://[^\s<>"']+""", re.IGNORECASE)
@@ -124,7 +131,8 @@ def _public_excerpt(text: str, *, citation: bool = False) -> str:
         return ""
     if "/" in text:
         # A public link elsewhere in a sentence cannot make a private path publishable.
-        remainder = _MEASURED_RATE.sub("", _PUBLIC_WEB_LINK.sub("", text))
+        remainder = _PRONUNCIATION.sub("", text) if citation else text
+        remainder = _MEASURED_RATE.sub("", _PUBLIC_WEB_LINK.sub("", remainder))
         if citation:
             remainder = _CITATION_FORMATTING.sub("", remainder)
         if "/" in remainder:

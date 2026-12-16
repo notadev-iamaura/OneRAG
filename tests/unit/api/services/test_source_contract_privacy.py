@@ -176,3 +176,24 @@ def test_literal_inline_closing_tags_are_only_accepted_in_citations() -> None:
         )
         assert payload["additional_metadata"].get("cited_sentences", []) == ([] if suffix else [text])
         assert not payload["content_preview"] and payload["source_uri"] is None
+
+
+def test_labelled_pronunciation_is_literal_only_in_citations() -> None:
+    example = "이름(English:  /sæmpəl/, IPA: /sˈæmpəl/ )은 예시다."
+    for text, keep in [
+        (example, True), ("음절(발음: /hə/)의 예다.", True),
+        ("경로 /sæmpəl/ 입니다.", False), ("이름(IPA: /data/)이다.", False),
+        ("이름(English: /sæmpəl/file)이다.", False),
+        ("이름(English: /sæm/pəl/)이다.", False),
+        ("이름(English: /aə../)이다.", False),
+        (example + " /private/test.txt", False), (example + " 자료/비공개", False),
+        (example + " gs://storage/item", False), (example + r" C:\local\private", False),
+        ("이름(IPA: /sæmpəl/, /other/)이다.", False),
+    ]:
+        payload = normalize_source_payload(
+            sequence_id=0, source_type="agent", relevance=1.0, content_preview=text,
+            source_uri=text, additional_metadata={"cited_sentences": [text], "detail": text},
+        )
+        extra = payload["additional_metadata"]
+        assert extra.get("cited_sentences", []) == ([text] if keep else [])
+        assert "detail" not in extra and not payload["content_preview"] and payload["source_uri"] is None
