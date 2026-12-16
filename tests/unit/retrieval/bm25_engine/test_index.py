@@ -181,3 +181,58 @@ def test_linked_titles_require_a_full_word_and_preserve_leading_hits():
     order = [d["id"] for d in prioritize_linked_titles(hits)]
     assert order[:3] == titles[:3]
     assert order.index("Harbor") < order.index("Fifth") < order.index("Port")
+
+
+def test_exact_compounds_can_recover_one_slot_only_when_explicitly_enabled():
+    from app.modules.core.retrieval.bm25_engine.index import BM25Index
+    from app.modules.core.retrieval.bm25_engine.tokenizer import WhitespaceTokenizer
+
+    rows = [{"id": str(i), "content": "상담 상담 상담"} for i in range(8)]
+    rows.append(
+        {"id": "rare", "content": "상담 신청은 푸른서점 창구에서 한가람 씨가 직접 도와드린다."}
+    )
+    query = "한가람씨가 푸른서점에서 상담"
+    index = BM25Index(WhitespaceTokenizer(), linked_titles=True)
+    index.build(rows)
+    initial = index.search(query, 8)
+    assert "rare" not in {d["id"] for d in initial}
+    index.prefer_exact_mentions = True
+    changed = index.search(query, 8)
+    assert changed[:3] == initial[:3] == index.search(query, 3)
+    assert changed[3]["id"] == "rare"
+    assert changed[4:] == initial[3:7]
+    assert len({item["id"] for item in changed}) == 8
+
+
+@pytest.mark.parametrize(
+    "extra, query",
+    [
+        (["한가람", "다른 문서"], "한가람씨가 상담한 곳은"),
+        (["푸른서점 한가람", "새벽서점 한새벽"], "푸른서점 한가람과 새벽서점 한새벽의 관계"),
+        (["푸른서점 한가람", "푸른서점 한가람"], "한가람씨가 푸른서점에서 일하나요"),
+        (["푸른서점", "다른 문서"], "푸른서점과 른서점"),
+    ],
+)
+def test_ambiguous_or_single_short_mentions_leave_bm25_order_intact(extra, query):
+    from app.modules.core.retrieval.bm25_engine.linked_titles import prioritize_unique_mention
+
+    rows = [{"content": c} for c in ["가", "나", "다", "라", *extra]]
+    assert prioritize_unique_mention(query, rows) == rows
+
+
+def test_deep_mention_requires_a_repeated_unique_term_and_has_a_fixed_search_limit():
+    from app.modules.core.retrieval.bm25_engine.linked_titles import prioritize_unique_mention
+
+    query = "가람누리개발이 인수한 회사의 설립일은?"
+    rows = [{"id": i, "content": "기업 소식"} for i in range(66)]
+    rows[34]["content"] = "가람누리개발"
+    assert prioritize_unique_mention(query, rows) == rows
+    rows[34]["content"] += "은 새 기업이다. 가람누리개발이 인수했다."
+    reordered = prioritize_unique_mention(query, rows)
+    assert reordered == rows[:3] + [rows[34]] + rows[3:34] + rows[35:]
+    rows[41]["content"] = "가람누리개발의 사업"
+    assert prioritize_unique_mention(query, rows) == rows
+    rows[41]["content"] = "하늘빛연구원 하늘빛연구원"
+    assert prioritize_unique_mention(query + " 하늘빛연구원은?", rows) == rows
+    rows[34], rows[64] = rows[64], rows[34]
+    assert prioritize_unique_mention(query, rows) == rows

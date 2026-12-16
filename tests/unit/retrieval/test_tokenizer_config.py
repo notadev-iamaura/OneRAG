@@ -38,12 +38,13 @@ def test_bm25_index_accepts_protocol_tokenizer() -> None:
     assert idx is not None
 
 
+@pytest.mark.parametrize("option", [None, False, True, "false"])
 @pytest.mark.parametrize(
     ("tokenizer_setting", "expected_cls"),
     [("korean", "KoreanTokenizer"), ("whitespace", "WhitespaceTokenizer")],
 )
 def test_retriever_wiring_selects_tokenizer_by_config(
-    monkeypatch: pytest.MonkeyPatch, tokenizer_setting: str, expected_cls: str
+    monkeypatch: pytest.MonkeyPatch, tokenizer_setting: str, expected_cls: str, option: object
 ) -> None:
     """bm25.tokenizer 설정에 따라 BM25 전처리기의 토크나이저 클래스가 선택되어야 한다.
 
@@ -65,8 +66,11 @@ def test_retriever_wiring_selects_tokenizer_by_config(
         return MagicMock()
 
     monkeypatch.setattr(RetrieverFactory, "create", fake_create)
+    settings: dict[str, object] = {"tokenizer": tokenizer_setting}
+    if option is not None:
+        settings["prefer_exact_mentions"] = option
     wiring.build_retriever_from_config(
-        {"vector_db": {"provider": "chroma"}, "bm25": {"tokenizer": tokenizer_setting}},
+        {"vector_db": {"provider": "chroma"}, "bm25": settings},
         embedder=MagicMock(),
         vector_store=MagicMock(),
     )
@@ -74,3 +78,4 @@ def test_retriever_wiring_selects_tokenizer_by_config(
     bm25 = captured["bm25"]
     assert isinstance(bm25, dict) and "bm25_index" in bm25
     assert type(bm25["bm25_index"]._tokenizer).__name__ == expected_cls
+    assert bm25["bm25_index"].prefer_exact_mentions is (option is True)
