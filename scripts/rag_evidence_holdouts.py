@@ -208,9 +208,10 @@ def choose_klue(tables: dict[str, list[Row]], old: tr.Footprint, near: NearArtic
 
 
 def rows_ko(path: Path, expected: str) -> list[Row]:
+    verified(path, expected)
+
     import pyarrow.parquet as pq
 
-    verified(path, expected)
     records: list[Row] = pq.read_table(path, filters=[("language", "=", "korean")], use_threads=False).to_pylist()
     return records
 
