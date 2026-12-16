@@ -1,0 +1,358 @@
+{
+  "scope": "previously_scored_round_16_regression_only",
+  "independent": false,
+  "release_eligible": false,
+  "model": "Gemma 4 12B IT Q4_K_M",
+  "gguf_sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+  "lock_sha256": "88ca222cc8e5aabee99f4ceec2eee82f41654c5b0d61589373c84bcd9ed5b163",
+  "hardware": "Apple M4 24 GB",
+  "backend": "MPS",
+  "candidate_encoder_precision": "float16",
+  "reference_encoder_precision": "float32",
+  "previous_commit": "7b4f2ecbef5e48b2a19689e4625e1e179b4ec4ff",
+  "previous_code_sha256": "85f51bc4ceebb7736f3160c28741773da05bd4bae0e8be9974e6f53d3f31da7f",
+  "current_commit": "0f965072d8c257a01c5e363b0af15d96f30f3760",
+  "current_code_sha256": "7a6191b6bc2181092f90c377fc3a9ac4d2eaf7c0eec8748722fd67b9032627d8",
+  "unit": "ms unless otherwise specified",
+  "sampling": "one-based question numbers 1, 6, 11, ... within each dataset",
+  "datasets": {
+    "klue": {
+      "panel_sha256": "2f5b1459b00adfbf5a2bbfe33e7cd013febfbfb1dc172da557ca87f89f85b7da",
+      "full_chat": {
+        "n": 80,
+        "denominator_each": 40,
+        "previous": {
+          "grounded": 33,
+          "abstained": 38,
+          "status": {
+            "answered": 37,
+            "abstained": 42,
+            "error": 1
+          }
+        },
+        "current": {
+          "grounded": 33,
+          "abstained": 38,
+          "status": {
+            "answered": 37,
+            "abstained": 42,
+            "error": 1
+          }
+        },
+        "previous_ms": {
+          "median": 13790.67,
+          "p95": 20226.25,
+          "total": 1001497.19
+        },
+        "current_ms": {
+          "median": 11282.68,
+          "p95": 16705.66,
+          "total": 787479.07
+        },
+        "changed_rows_excluding_time": 0,
+        "regressions": 0,
+        "gains": 0,
+        "rankings_sha256": "5f46f369b825d9e58fdfd6642413d8c37e1d66d41e9dccb9e6c715e5c6d483ce",
+        "previous_rows_without_latency_sha256": "f802837cc4be9ad446ab85abb31f446e0a843929f22720059e300b3af4ddc743",
+        "current_rows_without_latency_sha256": "f802837cc4be9ad446ab85abb31f446e0a843929f22720059e300b3af4ddc743"
+      },
+      "sampled_chat": {
+        "n": 16,
+        "previous_separate": {
+          "end_to_end_ms": {
+            "median": 8571.5,
+            "p95": 20144.55,
+            "total": 146446.76
+          },
+          "model_calls": 9,
+          "model_total_s": 69.76,
+          "outside_generation_ms": {
+            "median": 3996.23,
+            "p95": 8667.55,
+            "total": 76683.76
+          }
+        },
+        "current_separate": {
+          "end_to_end_ms": {
+            "median": 12850.01,
+            "p95": 24670.63,
+            "total": 200541.22
+          },
+          "model_calls": 9,
+          "model_total_s": 104.33,
+          "outside_generation_ms": {
+            "median": 4931.32,
+            "p95": 10229.37,
+            "total": 96212.22
+          }
+        },
+        "current_in_full_run": {
+          "end_to_end_ms": {
+            "median": 10098.42,
+            "p95": 16493.93,
+            "total": 147674.85
+          },
+          "model_calls": 9,
+          "model_total_s": 77.43,
+          "outside_generation_ms": {
+            "median": 3950.61,
+            "p95": 6484.83,
+            "total": 70244.85
+          }
+        },
+        "changed_rows_excluding_time": 0
+      },
+      "paired_reader_only": {
+        "n": 16,
+        "unchanged_top_candidates": 16,
+        "faster": 16,
+        "previous_ms": {
+          "median": 4970.24,
+          "total": 92376.08
+        },
+        "current_ms": {
+          "median": 3754.68,
+          "total": 74122.25
+        }
+      },
+      "interleaved_chat": {
+        "n": 16,
+        "new_faster": 15,
+        "old": {
+          "chat_ms": {
+            "median": 16396.26,
+            "p95": 26552.3,
+            "total": 238593.95
+          },
+          "excluding_generation_ms": {
+            "median": 5547.05,
+            "p95": 10878.16,
+            "total": 107173.95
+          },
+          "generation_calls": 9,
+          "generation_total_s": 131.42,
+          "quality": {
+            "grounded": 8,
+            "abstained": 7,
+            "status": {
+              "answered": 9,
+              "abstained": 7
+            }
+          },
+          "changed_vs_full": 0
+        },
+        "new": {
+          "chat_ms": {
+            "median": 15078.39,
+            "p95": 24680.79,
+            "total": 207318.84
+          },
+          "excluding_generation_ms": {
+            "median": 3915.97,
+            "p95": 8659.79,
+            "total": 77073.84
+          },
+          "generation_calls": 9,
+          "generation_total_s": 130.245,
+          "quality": {
+            "grounded": 8,
+            "abstained": 7,
+            "status": {
+              "answered": 9,
+              "abstained": 7
+            }
+          },
+          "changed_vs_full": 0
+        }
+      }
+    },
+    "tydi": {
+      "panel_sha256": "97b82b0f1efd5555a7f130513fc48e80aaabb08ef93e509813ba80ec74633582",
+      "full_chat": {
+        "n": 40,
+        "denominator_each": 20,
+        "previous": {
+          "grounded": 16,
+          "abstained": 19,
+          "status": {
+            "abstained": 20,
+            "answered": 20
+          }
+        },
+        "current": {
+          "grounded": 16,
+          "abstained": 19,
+          "status": {
+            "abstained": 20,
+            "answered": 20
+          }
+        },
+        "previous_ms": {
+          "median": 10362.88,
+          "p95": 17627.7,
+          "total": 396863.17
+        },
+        "current_ms": {
+          "median": 8018.8,
+          "p95": 15530.88,
+          "total": 310745.42
+        },
+        "changed_rows_excluding_time": 0,
+        "regressions": 0,
+        "gains": 0,
+        "rankings_sha256": "629df353cefca292501f0b53be0f2e8152e6c9e4886892fe51434e6324f53162",
+        "previous_rows_without_latency_sha256": "1f2a53532da457bda40872796aadb4768573b9d79787c27bf2c4f19a08cee54b",
+        "current_rows_without_latency_sha256": "1f2a53532da457bda40872796aadb4768573b9d79787c27bf2c4f19a08cee54b"
+      },
+      "sampled_chat": {
+        "n": 8,
+        "previous_separate": {
+          "end_to_end_ms": {
+            "median": 3912.07,
+            "p95": 12746.03,
+            "total": 51617.85
+          },
+          "model_calls": 3,
+          "model_total_s": 23.56,
+          "outside_generation_ms": {
+            "median": 3274.43,
+            "p95": 6009.22,
+            "total": 28058.85
+          }
+        },
+        "current_separate": {
+          "end_to_end_ms": {
+            "median": 7275.1,
+            "p95": 29139.08,
+            "total": 81461.14
+          },
+          "model_calls": 3,
+          "model_total_s": 43.58,
+          "outside_generation_ms": {
+            "median": 4543.94,
+            "p95": 10089.41,
+            "total": 37878.14
+          }
+        },
+        "current_in_full_run": {
+          "end_to_end_ms": {
+            "median": 3843.14,
+            "p95": 15832.79,
+            "total": 56195.83
+          },
+          "model_calls": 3,
+          "model_total_s": 27.47,
+          "outside_generation_ms": {
+            "median": 3613.03,
+            "p95": 6347.87,
+            "total": 28727.83
+          }
+        },
+        "changed_rows_excluding_time": 0
+      },
+      "paired_reader_only": {
+        "n": 8,
+        "unchanged_top_candidates": 8,
+        "faster": 8,
+        "previous_ms": {
+          "median": 2721.35,
+          "total": 22191.83
+        },
+        "current_ms": {
+          "median": 2143.17,
+          "total": 17576.96
+        }
+      },
+      "interleaved_chat": {
+        "n": 8,
+        "new_faster": 7,
+        "old": {
+          "chat_ms": {
+            "median": 5747.56,
+            "p95": 22624.62,
+            "total": 74356.23
+          },
+          "excluding_generation_ms": {
+            "median": 4165.51,
+            "p95": 6641.4,
+            "total": 33937.23
+          },
+          "generation_calls": 3,
+          "generation_total_s": 40.419,
+          "quality": {
+            "grounded": 2,
+            "abstained": 4,
+            "status": {
+              "abstained": 5,
+              "answered": 3
+            }
+          },
+          "changed_vs_full": 0
+        },
+        "new": {
+          "chat_ms": {
+            "median": 4135.57,
+            "p95": 21023.86,
+            "total": 66811.26
+          },
+          "excluding_generation_ms": {
+            "median": 3041.4,
+            "p95": 5147.31,
+            "total": 25810.26
+          },
+          "generation_calls": 3,
+          "generation_total_s": 41.001,
+          "quality": {
+            "grounded": 2,
+            "abstained": 4,
+            "status": {
+              "abstained": 5,
+              "answered": 3
+            }
+          },
+          "changed_vs_full": 0
+        }
+      }
+    }
+  },
+  "interleaved_chat_settings": {
+    "prompt_cache": false,
+    "preload_encoders": true,
+    "order": "AB then BA on alternating questions",
+    "previous": "013fe14 FP32 single late windows",
+    "current": "0f96507 FP16 batched late windows",
+    "rules": "0f96507 in both arms",
+    "all": {
+      "n": 24,
+      "new_faster": 22,
+      "old": {
+        "chat_ms": {
+          "median": 10099.15,
+          "p95": 25853.83,
+          "total": 312950.18
+        },
+        "excluding_generation_ms": {
+          "median": 4907.17,
+          "p95": 10437.3,
+          "total": 141111.18
+        },
+        "generation_calls": 12,
+        "generation_total_s": 171.839
+      },
+      "new": {
+        "chat_ms": {
+          "median": 8543.38,
+          "p95": 22522.19,
+          "total": 274130.1
+        },
+        "excluding_generation_ms": {
+          "median": 3655.33,
+          "p95": 7188.19,
+          "total": 102884.1
+        },
+        "generation_calls": 12,
+        "generation_total_s": 171.246
+      }
+    }
+  }
+}
