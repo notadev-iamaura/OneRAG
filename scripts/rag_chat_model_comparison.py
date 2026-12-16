@@ -77,6 +77,7 @@ def code_hash() -> str:
         "scripts/rag_growth_prepare.py",
         "scripts/rag_growth_tydi_ko.py",
         "scripts/rag_growth_tydi_ko_transfer_panels.py",
+        "scripts/rag_evidence_holdouts.py",
         "scripts/rag_evidence_holdouts_verify.py",
         "scripts/rag_growth_profile.py",
         "scripts/rag_growth_local.py",
@@ -208,7 +209,7 @@ def main() -> int:
         required=True,
     )
     data = parser.add_mutually_exclusive_group(required=True)
-    data.add_argument("--source", type=Path, help="Pinned public table")
+    data.add_argument("--source", type=Path, help="Pinned public table or TyDi shard directory for replay-only rounds")
     parser.add_argument("--wiki-source", type=Path, help="Pinned Korean Wikipedia background table")
     data.add_argument("--prepared-dir", type=Path, help="Previously reconstructed panel directory")
     for key in ("reader-dir", "verifier-dir", "model-file", "output"):

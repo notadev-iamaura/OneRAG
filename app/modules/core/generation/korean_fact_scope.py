@@ -118,8 +118,33 @@ def _different_event(
     return False
 
 
+def _limited_example(question: str, quote: str, title: str, after: str) -> bool:
+    """Do not generalize a particular season or use a geographic boundary as a ranking."""
+    if (
+        re.match(r"^\s*\d{4}년\s+", title)
+        and re.search(r"시즌|리그|대회|축제|박람회", title)
+        and re.search(r"언제\s*(?:열리|개최되|시작되|시작하|진행되)", question)
+        and not re.search(
+            r"\d|이번|당시|올해|작년|지난|그해|최초|처음|최근|다음|열렸|되었", question
+        )
+        and re.search(r"\d{1,2}월\s*\d{1,2}일", quote)
+        and re.search(r"되었다|됐다|하였다|했다|열렸다", quote)
+        and not re.search(r"매년|해마다|통상|일반적|보통|매회|매\s*시즌", quote)
+    ):
+        return True
+    return bool(
+        re.search(r"가장|제일|최대|최소", question)
+        and re.search(r"면적|넓[은이]|큰\s*(?:나라|국가|도시)", question)
+        and re.match(r"(?:까지|부터|에서|에\s*이르)", after)
+        and re.search(r"[동서남북]쪽(?:으로|은|는)", quote)
+        and not re.search(r"면적|넓[은이]|가장|제일|최대|최소|제곱|㎢|km²|km2", quote)
+    )
+
+
 def unsupported_scope(question: str, answer: str, quote: str, start: int, title: str) -> bool:
     """Check whether the selected mention covers the requested population and relation."""
+    if _limited_example(question, quote, title, quote[start + len(answer) :]):
+        return True
     area = _AREA.search(question)
     if (
         area

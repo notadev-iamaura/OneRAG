@@ -520,3 +520,105 @@ def test_biography_requires_the_same_full_name_and_preserves_real_term_labels():
             text.replace("맡았다.", "맡았다는 소문이다."), "1955년", "1990년", title="하늘 미르"
         ),
     )
+
+
+@pytest.mark.parametrize(
+    ("question", "title", "statement", "answer", "reject"),
+    [
+        (
+            "봄 축제는 언제 열리나요?",
+            "2020년 봄 축제",
+            "축제는 4월 8일에 시작했다.",
+            "4월 8일",
+            True,
+        ),
+        (
+            "2020년 봄 축제는 언제 열렸나요?",
+            "2020년 봄 축제",
+            "축제는 4월 8일에 시작했다.",
+            "4월 8일",
+            False,
+        ),
+        (
+            "우리 리그는 언제 개최되나요?",
+            "2024년 우리 리그 시즌",
+            "정규 시즌은 5월 3일에 시작되어 8월 1일까지 진행되었다.",
+            "5월 3일",
+            True,
+        ),
+        (
+            "우리 리그는 언제 시작하나요?",
+            "2024년 우리 리그 시즌",
+            "매년 5월 3일에 시작했다.",
+            "5월 3일",
+            False,
+        ),
+        (
+            "첫 축제는 언제 열렸나요?",
+            "2020년 봄 축제",
+            "축제는 4월 8일에 시작했다.",
+            "4월 8일",
+            False,
+        ),
+        (
+            "가장 면적이 큰 도시는?",
+            "도시",
+            "동쪽으로 가온부터 서쪽으로 다온까지 이어진다.",
+            "다온",
+            True,
+        ),
+        (
+            "동쪽 끝의 도시는?",
+            "도시",
+            "서쪽으로 가온부터 동쪽으로 다온까지 이어진다.",
+            "다온",
+            False,
+        ),
+        (
+            "가장 면적이 큰 도시는?",
+            "도시",
+            "서쪽은 가장 면적이 큰 다온까지 이어진다.",
+            "다온",
+            False,
+        ),
+    ],
+)
+def test_scope_of_one_edition_and_boundary_of_a_region(question, title, statement, answer, reject):
+    issue = unsupported_scope(question, answer, statement, statement.index(answer), title)
+    assert issue is reject
+    if reject:
+        assert literal(question, sample(statement, answer, title=title), answer) is None
+
+
+def test_office_location_needs_an_attested_complete_street_and_the_same_anchor():
+    district = "하늘도 은빛시 한솔구"
+    address = district + " 산들길 9-3"
+    text = "본사는 " + address + " (별빛동)에 위치한다."
+    q = "푸른나무의 본사는 어디인가?"
+    item = sample(text, district, address)
+    selected = literal(q, item, district)
+    assert selected["answer"] == address == text[selected["start"] : selected["end"]]
+    assert selected["quote"] == text
+    for other in (
+        "본사는 어느 지역에 위치하나?",
+        "본사가 위치한 도시는?",
+        "본사는 이전에 어디였나?",
+    ):
+        assert literal(other, item, district)["answer"] == district
+    for partial in (
+        replace(item, alternatives=()),
+        replace(item, alternatives=(replace(item.alternatives[0], score=1),)),
+        sample(text.replace("본사", "자택"), district, address),
+        sample(text.replace("위치한다", "이전할 예정이다"), district, address),
+        sample(text, district, address[:-2]),
+    ):
+        assert statement_scope(q, partial, vars(partial.span))["answer"] == district
+    other = text + " 본사는 " + address + "에 있다."
+    first = sample(other, district, address)
+    later = _cited_span(
+        other, 0, "p", other.rindex(address), other.rindex(address) + len(address), 15
+    )
+    assert (
+        statement_scope(q, replace(first, alternatives=(later,)), vars(first.span))["answer"]
+        == district
+    )

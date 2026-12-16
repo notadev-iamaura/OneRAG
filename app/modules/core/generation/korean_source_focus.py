@@ -573,12 +573,55 @@ def predicate_span(question: str, item: Reading, selected: Row) -> Row:
     return selected
 
 
+_PUBLIC_OFFICE = re.compile(r"본사|본부|시청|군청|구청|도서관|박물관|미술관")
+_ROAD_NUMBER = re.compile(r"\s+[가-힣0-9·]{2,20}(?:대로|로|길)\s+\d{1,5}(?:-\d{1,5})?")
+
+
+def office_address(question: str, item: Reading, selected: Row) -> Row | None:
+    """Keep an attested street number with the district for an explicit office location."""
+    office = _PUBLIC_OFFICE.search(question)
+    span = item.span
+    if (
+        not office
+        or not re.search(r"어디|주소|소재지|위치", question)
+        or re.search(r"도시|지역|어느\s*[도시구군]|이전|예전|과거|옛|계획|집주소|거주", question)
+        or item.support <= 2
+        or span.score <= 8
+        or span.start != selected["start"]
+        or span.end != selected["end"]
+        or not re.fullmatch(r"(?:[가-힣]{2,10}\s+){1,3}[가-힣]{1,10}[구시군읍면]", span.answer)
+    ):
+        return None
+    quote = selected["quote"]
+    at = span.start - selected["quote_start"]
+    if not re.search(office[0] + r"(?:의\s*주소)?[은는이가]\s*$", quote[:at]):
+        return None
+    if re.search(r"아니|옮기|옮겼|이전|예정|이사|계획|자택|거주|아파트|정정|취소|오보", quote):
+        return None
+    tail = quote[span.end - selected["quote_start"] :]
+    road = _ROAD_NUMBER.match(tail)
+    if not road or not re.match(
+        r"\s*(?:\([^()\n]{1,48}\))?에\s*(?:위치|있|자리)", tail[road.end() :]
+    ):
+        return None
+    for alt in item.alternatives:
+        if (
+            alt.start == span.start
+            and alt.end == span.end + road.end()
+            and alt.score >= span.score - 2
+        ):
+            return {**selected, "answer": alt.answer, "end": alt.end}
+    return None
+
+
 def statement_scope(question: str, item: Reading, selected: Row) -> Row:
     """Keep modal and time qualifiers unless the request has already fixed their meaning."""
     answer = selected["answer"]
     start = selected["start"]
     if item.support <= 0:
         return selected
+    if address := office_address(question, item, selected):
+        return address
     # A region and its local office must refer to the same source mention.
     if (
         re.search(r"(?:어느\s*도시|도시(?:는|가|의 이름은)\s*(?:어디|무엇|[?？]))", question)

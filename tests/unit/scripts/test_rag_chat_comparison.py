@@ -29,6 +29,7 @@ def test_models_use_the_same_checkpoint_and_fixed_limits(dataset, depth, tmp_pat
         "korean_source_focus.py",
         "korean_evidence_selection.py",
         "english_span_reader.py",
+        "rag_evidence_holdouts.py",
         "rag_growth_gate.py",
         "rag_growth_tydi_ko.py",
     ],
