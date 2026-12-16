@@ -189,3 +189,119 @@ def test_named_zoom_ratio_retains_numeric_unit_and_quote():
     row = recover(item, "작은 제품의 줌 배율은?", "1.2배 줌")
     assert row["answer"] == "1.2배"
     assert row["quote"] == item.document["content"]
+
+
+@pytest.mark.asyncio
+async def test_service_dates_and_office_are_bound_to_the_same_person():
+    q = "1838년 가람국 국왕은 누구인가?"
+    body = "다온 국왕(1800년 ~ 1870년)은 1830년 5월 1일부터 1850년 12월 2일까지 재위했던 제4대 가람국 국왕이다."
+    top = doc(body, "다온 국왕", title="다온 국왕")
+    item = replace(top, alternatives=(doc(body, "다온").span,))
+    model = AsyncMock()
+    row = await read(model, q, [item])
+    assert row is not None and row["answer"] == "다온" and row["quote"] == body
+    assert body[row["start"] : row["end"]] == row["answer"]
+    model.generate_text.assert_not_awaited()
+    for year in ("1820", "1830", "1850", "1851"):
+        assert not office_holder(q.replace("1838", year), body, "다온")
+    for text in ("재위할 예정이었던", "살았던", "재위를 대행했던"):
+        assert not office_holder(q, body.replace("재위했던", text), "다온")
+    assert not office_holder(q.replace("가람국", "새봄국"), body, "다온")
+    assert not office_holder(q.replace("국왕", "총리"), body, "다온")
+
+
+def test_bound_belongs_to_the_duration_but_not_the_maximum():
+    item = doc("지원 기간은 3년 이하로 제한된다.", "3년")
+    assert recover(item, "지원 기간은?", "3년")["answer"] == "3년 이하"
+    assert recover(item, "최대 지원 기간은?", "3년")["answer"] == "3년"
+
+
+def test_previous_count_requires_same_comparison_and_matching_proposal():
+    body = "이번 행사 참가자는 5만명으로 지난해 5만1300명과 큰 차이가 없었다."
+    top = doc(body, "5만명")
+    item = replace(top, alternatives=(doc(body, "5만1300명").span,))
+    q = "작년 행사 참가자는 몇 명인가?"
+    row = recover(item, q, "5만명")
+    assert row["answer"] == "5만1300명" and row["quote"] == body
+    assert recover(item, q.replace("작년", "이번"), "5만명")["answer"] == "5만명"
+    assert resolve(q, [top], prompt(q, [top])[1], "[1] 5만명") is None
+    separate = body.replace("지난해", "지난해 다른 행사 참가자")
+    other = replace(doc(separate, "5만명"), alternatives=(doc(separate, "5만1300명").span,))
+    assert resolve(q, [other], prompt(q, [other])[1], "[1] 5만명") is None
+
+
+def test_labelled_ratio_keeps_decimals_and_units_at_the_selected_occurrence():
+    q = "새봄사의 분할비율은?"
+    body = "분할비율은 가람사 0.45, 새봄사 0.55로 정해졌다."
+    item = doc(body, "0.55")
+    row = recover(item, q, "새봄사 0.55")
+    assert row["answer"] == "0.55" and row["quote"] == body
+    rate = doc("증가율은 새봄사 -2.34%로 나타났다.", "-2.34%")
+    assert recover(rate, "새봄사의 비율은?", "새봄사 -2.34%")["answer"] == "-2.34%"
+
+
+def test_place_class_is_separable_only_with_support_and_explicit_question():
+    text = "산맥은 아시아 대륙을 가로지른다."
+    first = doc(text, "아시아 대륙")
+    item = replace(first, alternatives=(doc(text, "아시아").span,))
+    q = "산맥이 어느 대륙을 가로지르는가?"
+    assert recover(item, q, "아시아 대륙")["answer"] == "아시아"
+    assert recover(first, q, "아시아 대륙")["answer"] == "아시아 대륙"
+
+
+def test_event_mention_is_neither_definition_nor_effective_date():
+    item = doc("공급에 대한 신규 계약이 체결됐다.", "공급에 대한 신규 계약")
+    q = "신규 계약이란 무엇인가?"
+    assert resolve(q, [item], prompt(q, [item])[1], "[1] 공급에 대한 신규 계약") is None
+    assert recover(item, "어떤 계약이 체결됐나?", "공급에 대한 신규 계약")
+    date = doc("5월 3일에 발표된 새 정책이다.", "5월 3일")
+    q = "새 정책을 시행하는 날은?"
+    assert resolve(q, [date], prompt(q, [date])[1], "[1] 5월 3일") is None
+    assert recover(date, "새 정책을 발표한 날은?", "5월 3일")
+
+
+def test_passive_relation_requires_the_same_agent_and_action():
+    q = "푸른재단이 후원한 단체의 이름은?"
+    generic = doc("푸른재단은 각 지역 단체에 후원 정보를 제공했다.", "푸른재단", support=4)
+    active = doc("새봄은 푸른재단(FB)의 후원을 받았다.", "새봄", key="B", score=4, support=5)
+    assert rerank(q, [generic, active]) == [active]
+    for line in (
+        "새봄은 푸른재단을 후원했다.",
+        "새봄은 다른재단의 후원을 받았다.",
+        "새봄은 푸른재단의 후원을 받았다는 보도를 정정했다.",
+        "새봄은 푸른재단의 추천을 받았다.",
+    ):
+        alternate = doc(line, "새봄", key="B", score=4, support=5)
+        assert rerank(q, [generic, alternate]) == [generic]
+
+
+def test_following_demonstrative_keeps_its_subject_and_exact_predicate():
+    first = "달빛호는 별빛시의 유일한 여객선이다."
+    second = "이 여객선은 무료 승선 혜택을 제공한다."
+    distractor = "유료 승선권은 달빛호에서 판매한다."
+    body = " ".join([first, second, distractor])
+    q = "무료 승선 혜택을 제공하는 배는?"
+    item = doc(body, "달빛호")
+    row = recover(item, q, "달빛호")
+    assert row["start"] == 0 and row["quote"] == first + " " + second
+    mismatch = doc(body.replace("이 여객선", "이 식당"), "달빛호")
+    assert recover(mismatch, q, "달빛호")["quote"] == first
+
+
+def test_abbreviated_role_cannot_be_answered_from_an_unrelated_headline():
+    q = "김사장이 개발한 제품은?"
+    other = doc("새봄사, 새 제품 겨울별 개발", "겨울별", title="경제 소식")
+    assert resolve(q, [other], prompt(q, [other])[1], "[1] 겨울별") is None
+    related = doc("김하늘 사장이 새 제품 겨울별을 개발했다.", "겨울별")
+    assert recover(related, q, "겨울별")
+
+
+def test_direct_cause_must_modify_the_requested_event_and_include_its_actor():
+    text = "점검이 지연돼 배송팀이 파업하여 초래한 배송 지연은 이틀간 이어졌다."
+    q = "배송 지연이 발생한 원인은?"
+    actor = doc(text, "배송팀")
+    cause = doc(text, "배송팀이 파업하여").span
+    item = replace(actor, alternatives=(cause,))
+    assert recover(item, q, "점검이 지연돼")["answer"] == cause.answer
+    assert recover(actor, q, "점검이 지연돼")["answer"] == "점검이 지연돼"
+    assert recover(item, "점검이 지연된 원인은?", "점검이 지연돼")["answer"] == "점검이 지연돼"

@@ -143,6 +143,19 @@ def _limited_example(question: str, quote: str, title: str, after: str) -> bool:
 
 def unsupported_scope(question: str, answer: str, quote: str, start: int, title: str) -> bool:
     """Check whether the selected mention covers the requested population and relation."""
+    concept = re.fullmatch(
+        r"\s*([가-힣 ]{2,35}?)(?:이란|란)\s*무엇(?:인가요?|입니까)?\s*[?？]?\s*", question
+    )
+    if (
+        concept
+        and (answer == concept[1] or answer.endswith(" " + concept[1]))
+        and re.match(
+            r"[이가은는]\s*(?:성립|발생|시작|종료|체결|발견|등장|존재)",
+            quote[start + len(answer) :],
+        )
+    ):
+        # Reporting an occurrence of the term does not explain what it means.
+        return True
     if _limited_example(question, quote, title, quote[start + len(answer) :]):
         return True
     area = _AREA.search(question)

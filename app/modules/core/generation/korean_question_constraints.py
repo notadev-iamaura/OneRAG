@@ -85,6 +85,15 @@ _LOCATION_REQUEST = re.compile(
 
 def attribution_conflict(question: str, title: str, body: str, after: str) -> bool:
     """A time expression cannot establish a place, or another person's article a named role."""
+    short = re.match(
+        r"^\s*([가-힣])\s*(사장|회장|이사|대표|교수|박사|의원|장관)(?:은|는|이|가|의)\s", question
+    )
+    if (
+        short
+        and short[1] not in {"전", "현", "부", "새", "그", "이", "각", "총"}
+        and not re.search(short[1] + r"[가-힣]{0,2}\s*" + short[2], title + " " + body)
+    ):
+        return True
     who = _NAMED_ROLE.match(question)
     if (
         who
@@ -178,8 +187,15 @@ _CHILD_ENTRY = re.compile(
 
 def uncertain_date(question: str, quote: str, start: int, end: int) -> bool:
     """Do not assert one branch of an unresolved date as a definite answer."""
-    if not re.search(r"언제|몇\s*[년월일]|어느\s*해|날짜|일자|연도|시기", question):
+    if not re.search(r"언제|몇\s*[년월일]|어느\s*해|날짜|일자|연도|시기|날[은이]", question):
         return False
+    if (
+        re.search(r"제정|시행|발효|확정|통과", question)
+        and not re.search(r"예정|전망|예상|계획|발표|공개|이르면|늦어도", question)
+        and re.match(r"(?:께|쯤|경|에)?\s*(?:발표|공개|예고)(?:될|할|된|한|했|됐)", quote[end:])
+        and not re.search(r"제정|시행|발효|확정|통과", quote[start:end])
+    ):
+        return True
     for match in _DATE_ALTERNATIVES.finditer(quote):
         left, right = match.span()
         if left < end and start < right and (start > left or end < right or "/" in match[0]):
@@ -198,6 +214,23 @@ def parent_of_different_person(question: str, title: str, body: str, quote: str)
     return any(
         re.search(r"(?<![가-힣])" + re.escape(child) + r"(?:의|은|는|이|가)?(?:\s|$)", question)
         for child in _CHILD_ENTRY.findall(body)
+    )
+
+
+def named_recipient(question: str, quote: str) -> bool:
+    """Match the named agent of an active question to a passive investment or award."""
+    subject = re.match(r"^\s*(\w{2,20})[이가]\s+(투자|지원|후원|추천|선정)한\s+", question)
+    if not subject or re.search(r"아닌|아니|않|못|계획|예정|오보|취소|거절|철회|추정|정정", quote):
+        return False
+    return bool(
+        re.search(
+            r"(?<!\w)"
+            + re.escape(subject[1])
+            + r"(?:\([^()\n]{1,40}\))?(?:의|으로부터|로부터|에게서)\s+"
+            + subject[2]
+            + r"[을를]\s*받(?:았|은|는|고|아|게\s*됐)",
+            quote,
+        )
     )
 
 

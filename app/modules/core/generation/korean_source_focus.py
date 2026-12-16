@@ -214,6 +214,33 @@ def attributed_repeat(question: str, item: Reading, row: Row) -> Row | None:
     answer = row["answer"]
     proposal = item.span
     if (
+        item.support > 2
+        and proposal.score > 8
+        and proposal.answer == answer
+        and len(answer) >= 2
+        and proposal.quote.startswith((answer + "은 ", answer + "는 "))
+        and proposal.quote.endswith("다.")
+        and not re.search(r"아닌|제외|각각|정정|다른|[0-9]", question)
+    ):
+        # A demonstrative can carry the predicate into the next sentence.
+        # Preserve a contiguous citation only if the class and exact predicate agree.
+        body = item.document["content"]
+        tail = body[proposal.quote_end : proposal.quote_end + 200]
+        follow = re.match(r"[ \t]+(?:이|그)\s+([가-힣]{2,10})[은는]\s+[^.!?。\n]{2,160}다[.]", tail)
+        if follow and follow[1] in proposal.quote[len(answer) :] and answer not in follow[0]:
+            evidence = proposal.quote + follow[0]
+            phrases = re.findall(r"(?=([가-힣]{2,10}\s+[가-힣]{1,10}\s+[가-힣]{2,10}))", question)
+            if (
+                not _NEGATED.search(evidence)
+                and any(len(p) >= 8 and p in follow[0] and p not in row["quote"] for p in phrases)
+                and not re.search(r"반면|그러나|다른|거짓|취소", evidence)
+            ):
+                return {
+                    **vars(proposal),
+                    "quote": evidence,
+                    "quote_end": proposal.quote_end + follow.end(),
+                }
+    if (
         item.support <= 1
         or proposal.score <= 4
         or proposal.start != row["start"]
@@ -508,6 +535,44 @@ def predicate_span(question: str, item: Reading, selected: Row) -> Row:
     start, end = selected["start"], selected["end"]
     if item.support <= 0:
         return selected
+    # A sentence can chain several causes. Prefer the actor and action
+    # directly modifying the named event to an earlier background clause.
+    event = re.match(r"^([\w ]{2,32}?)[이가]\s+(?:일어난|발생한|생긴)\s+(?:이유|원인)", question)
+    if (
+        event
+        and item.support > 2
+        and item.span.score > 8
+        and re.fullmatch(r"[가-힣]{2,12}(?: [가-힣]{1,12})?", item.span.answer)
+        and (
+            answer == item.span.answer
+            or answer.endswith(("해", "하여", "돼", "되어", "면서", "하자"))
+        )
+        and not _NEGATED.search(selected["quote"])
+        and selected["quote"].count(event[1]) == 1
+        and not re.search(r"추측|간접|배경|여러|모든|근본|아닌|사례", question)
+        and start <= item.span.start < selected["quote_end"]
+        and not re.search(
+            r"[.!?。\n]|반면|그러나", item.document["content"][start : item.span.start]
+        )
+    ):
+        for span in item.alternatives:
+            if (
+                span.start == item.span.start
+                and span.end <= selected["quote_end"]
+                and span.score > 8
+                and re.fullmatch(
+                    re.escape(item.span.answer)
+                    + r"(?:\([^()\n]{1,20}\))?[이가]\s+[가-힣]{2,12}하여",
+                    span.answer,
+                )
+                and re.match(
+                    r"\s+(?:일으킨|초래한|유발한)\s+"
+                    + re.escape(event[1])
+                    + r"(?=[ 은는이가을를에의,.])",
+                    selected["quote"][span.end - selected["quote_start"] :],
+                )
+            ):
+                return {**selected, "answer": span.answer, "start": span.start, "end": span.end}
     if (
         re.search(r"(?:목적|목표)(?:은|는|이|가|[?？])", question)
         and not re.search(r"이유|결과|문장|인용|누가", question)
@@ -719,7 +784,21 @@ def asked_extent(question: str, item: Reading, selected: Row) -> int | None:
         return None
     # A request for the occasion does not include the object given for it.
     event = re.fullmatch(r"([가-힣]{2,16})\s+([가-힣]{2,12})", answer)
-    if event and event[2] in question and re.search(r"언제를\s*위한|어떤\s*날", question):
+    if (
+        event
+        and event[2] in question
+        and (
+            re.search(r"언제를\s*위한|어떤\s*날", question)
+            or (
+                event[2] in {"대륙", "반도", "해협", "사막", "호수"}
+                and re.search(
+                    r"(?:어떤|어느|무슨)\s*" + event[2] + r"(?:을|를|이|가|에|의|인|[ ?？])",
+                    question,
+                )
+                and item.span.answer == answer
+            )
+        )
+    ):
         if any(
             s.start == selected["start"] and s.answer == event[1] and s.score > 4
             for s in (item.span, *item.alternatives)

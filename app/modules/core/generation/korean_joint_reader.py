@@ -11,10 +11,12 @@ from ....lib.evidence_sentences import evidence_terms, sentence_window
 from .grounded_span import answer_offset
 from .korean_calendar_evidence import (
     calendar_context,
+    holder_name,
     more_precise_date,
     office_holder,
     remaining_conditions,
     term_start,
+    wrong_period_count,
 )
 from .korean_corroborated_evidence import _verified, select_supported_extent
 from .korean_evidence_safety import _inside_identifier, safe_extent, safe_mention
@@ -40,6 +42,7 @@ from .korean_question_constraints import (
     incompatible,
     mismatched_name,
     missing_subject,
+    named_recipient,
     numbered_office,
     parent_of_different_person,
     relation_supported,
@@ -119,7 +122,10 @@ def rerank(question: str, readings: list[Reading]) -> list[Reading]:
             penalty -= 5
         if parent_of_different_person(question, doc["title"], doc["content"], item.span.quote):
             penalty += 5
-        if (
+        if item.support > 2 and named_recipient(question, item.span.quote):
+            # Rank the relation, not the proposed object. The model must still identify it.
+            penalty -= 6
+        elif (
             item.support > 0
             and item.span.score > 0
             and relation_supported(question, item.span.quote, item.span.answer)
@@ -555,6 +561,8 @@ def _best_mention(question: str, item: Reading, chosen: Row) -> Row:
     # A single sentence with more matching words may be about the wrong
     # event. Recheck its attribution even if the lexical pass moved it.
     if owner := attributed_repeat(question, item, chosen):
+        if owner["start"] == chosen["start"] and _verified(owner, item.document):
+            return owner
         return safe_mention(item.document, chosen, owner)
     linked = adjacent_attribution(question, item.document, moved)
     if linked is not moved:
@@ -842,6 +850,8 @@ def _finalize(
         return None
     if uncertain_date(question, quote, selected["start"] - left, selected["end"] - left):
         return None
+    if wrong_period_count(question, quote, selected["answer"], selected["start"] - left):
+        return None
     if attribution_conflict(
         question,
         doc["title"],
@@ -981,7 +991,7 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
     if tenures:
         if len({item.span.answer for item in tenures}) > 1:
             return None
-        return _finalize(question, tenures[0], vars(tenures[0].span))
+        return _finalize(question, tenures[0], holder_name(question, tenures[0]))
     first = readings[0]
     if start := term_start(question, first):
         # A first-ranked birth date is not an accession date. Preserve the

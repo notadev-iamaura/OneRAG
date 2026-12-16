@@ -24,9 +24,11 @@ _ELAPSED = re.compile(
 
 _OFFICE_QUESTION = re.compile(
     r"^\s*(\d{4})년(?:에|의)?\s+([가-힣]{2,12}?)(?:의)?\s+"
-    r"(대통령|총리|수상|국왕|여왕|황제|총독|시장|감독|회장)(?:은|는|이|가)?\s*누구"
+    r"(대통령|총리|수상|국왕|여왕|황제|천황|총독|시장|감독|회장)(?:은|는|이|가)?\s*누구"
 )
 _TENURE = r"\s*\((\d{4})년\s*[~∼–-]\s*(\d{4})년\)"
+_TERM_DATE = r"(\d{4})년(?:\s*(?:0?[1-9]|1[0-2])월(?:\s*(?:0?[1-9]|[12]\d|3[01])일)?)?"
+_SERVED = _TERM_DATE + r"부터\s*" + _TERM_DATE + r"까지\s*(?:재위|재임)(?:한|했던)\s+"
 
 
 def office_holder(question: str, quote: str, answer: str) -> bool:
@@ -34,13 +36,36 @@ def office_holder(question: str, quote: str, answer: str) -> bool:
     match = _OFFICE_QUESTION.match(question)
     if not match or not re.fullmatch(r"[가-힣]{2,12}(?:\s+[가-힣]{1,10}){0,4}", answer):
         return False
-    subject = r"^\s*" + re.escape(answer) + r"(?:\([^()\n]{0,130}\))?[은는이가]\s+"
+    subject = (
+        r"^\s*"
+        + re.escape(answer)
+        + r"(?:\s+"
+        + match[3]
+        + r")?(?:\([^()\n]{0,130}\))?[은는이가]\s+"
+    )
     office = match[2] + r"(?:의)?\s+(?:제?\s*\d+대\s*)?"
-    for clause in (_TENURE + r"\s*" + match[3], match[3] + _TENURE):
-        term = re.match(subject + office + clause, quote)
+    for clause in (
+        office + _TENURE + r"\s*" + match[3],
+        office + match[3] + _TENURE,
+        _SERVED + r"(?:제?\s*\d+대\s*)?" + office + match[3] + r"(?:이다|이었다|였다)",
+    ):
+        term = re.match(subject + clause, quote)
         if term and int(term[1]) < int(match[1]) < int(term[2]):
-            return not re.search(r"아니|않|거짓|가상|후보|가정|가설", quote)
+            return not re.search(r"아니|않|거짓|가상|후보|가정|가설|자칭|임시|대행|추정", quote)
     return False
+
+
+def holder_name(question: str, item: Reading) -> Row:
+    """Keep a title in the citation, using a proposed name at the very same position."""
+    span = item.span
+    request = _OFFICE_QUESTION.match(question)
+    if request and span.answer.endswith(" " + request[3]) and item.document["title"] == span.answer:
+        name = span.answer.removesuffix(" " + request[3])
+        if any(
+            s.answer == name and s.start == span.start and s.score > 8 for s in item.alternatives
+        ):
+            return {**vars(span), "end": span.start + len(name), "answer": name}
+    return vars(span)
 
 
 _ACCESSION = re.compile(
@@ -295,6 +320,52 @@ def dated_premise(question: str, item: Reading, row: Row) -> Row:
     return {**row, "quote": quote, "quote_start": a, "quote_end": b}
 
 
+_PREVIOUS_COUNT = re.compile(
+    r"(?:으)?로\s*(?:지난해|작년|전년)(?:의|에는|에)?\s*"
+    r"(\d+(?:,\d{3})*(?:만\d*)?\s*명)(?:과|와)\s*(?:큰\s*)?(?:차이|비슷|같|유사)"
+)
+
+
+def _previous_count_requested(question: str) -> bool:
+    return bool(
+        re.search(r"(?<![가-힣])(?:작년|지난해|전년)(?:의|에|에는)?\s+", question)
+        and re.search(r"몇\s*명", question)
+        and not re.search(
+            r"증가|감소|차이|늘었|줄었|대비|비교|올해|금년|이번|보다|각각|합계", question
+        )
+    )
+
+
+def wrong_period_count(question: str, quote: str, answer: str, start: int) -> bool:
+    return bool(
+        _previous_count_requested(question)
+        and re.fullmatch(r"\d+(?:,\d{3})*(?:만\d*)?\s*명", answer)
+        and re.search(r"(?:올해|이번|금년)[^.!?。\n]{1,60}[은는이가]\s*$", quote[:start])
+        and re.match(r"(?:으)?로\s*(?:지난해|작년|전년)", quote[start + len(answer) :])
+    )
+
+
+def _previous_count(question: str, item: Reading, chosen: Row) -> Row:
+    """In 'this year's X people vs last year's Y people', recover only a proposed Y."""
+    quote, left = chosen["quote"], chosen["quote_start"]
+    start, end = chosen["start"] - left, chosen["end"] - left
+    if not wrong_period_count(question, quote, chosen["answer"], start):
+        return chosen
+    match = _PREVIOUS_COUNT.match(quote, end)
+    if (
+        not match
+        or re.search(r"아니|아닌|정정|잘못|오류|거짓|각각|추정치|약\s*\d", quote)
+        or len(re.findall(r"\d(?:만)?\s*명", quote)) != 2
+    ):
+        return chosen
+    a, b = left + match.start(1), left + match.end(1)
+    if not any(
+        s.start == a and s.end == b and s.score > 4 for s in (item.span, *item.alternatives)
+    ):
+        return chosen
+    return {**chosen, "answer": match[1], "start": a, "end": b}
+
+
 def calendar_context(question: str, item: Reading, chosen: Row) -> Row:
     """Preserve the premise alongside the selected literal in the public quote."""
     chosen = date_endpoint(question, item, chosen)
@@ -302,6 +373,7 @@ def calendar_context(question: str, item: Reading, chosen: Row) -> Row:
     body = item.document["content"]
     if item.support <= 2 or item.span.score <= 4:
         return chosen
+    chosen = _previous_count(question, item, chosen)
     if _PERIOD.search(question) and re.fullmatch(r"\d{4}년", chosen["answer"]):
         match = _comparison(question, body)
         if match:

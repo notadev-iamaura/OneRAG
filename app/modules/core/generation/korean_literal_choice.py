@@ -299,8 +299,8 @@ _ROLE_PREFIX = re.compile(
 )
 _PERSON = re.compile(r"누구|인물|사람|이름|성명|(?:한|던|할)\s*자는")
 _BOUNDED = re.compile(
-    r"(\d+(?:[.,]\d+)*\s*(?:%포인트|퍼센트|%|개월|년|명|만\s*원|원|건|종|개)\s*"
-    r"(?:이상|이하|미만|초과))(?=$|[\s,.!?。]|[으이인입을를은는에의만])"
+    r"(\d+(?:[.,]\d+)*\s*(?:%포인트|퍼센트|%|개월|년|일|시간|명|만\s*원|원|건|종|개)\s*"
+    r"(?:이상|이하|미만|초과))(?=$|[\s,.!?。]|[으로이인입을를은는에의만])"
     r"(?:\s+(?:높은|낮은|많은|적은)\s+[가-힣]+)?"
 )
 _COUNTED = re.compile(
@@ -311,14 +311,34 @@ _TALLY = re.compile(r"([1-9]\d*)대\s+([가-힣]{2,8})")
 
 def quantitative_focus(question: str, item: Reading, chosen: Row) -> Row | None:
     """Keep inequality markers that change a number's meaning, within the cited clause."""
-    if not (_COUNT.search(question) or re.search(r"몇\s*(?:%|퍼센트|년)", question)) or re.search(
-        r"각각|비교|및|범위|부터|까지", question
-    ):
+    if not (
+        _COUNT.search(question) or re.search(r"몇\s*(?:%|퍼센트|년)|기간(?:은|이|[?？])", question)
+    ) or re.search(r"각각|비교|및|범위|부터|까지", question):
         return None
     answer = chosen["answer"]
+    if (
+        "기간" in question
+        and not _COUNT.search(question)
+        and (
+            not _DURATION.fullmatch(answer) or re.search(r"최대|최소|상한|하한|최장|최단", question)
+        )
+    ):
+        return None
     start, end = chosen["start"], chosen["end"]
     text = item.document["content"]
     after = text[start : chosen["quote_end"]]
+    # A labelled row of a ratio table includes the owner in the quote, not the value.
+    ratio = re.fullmatch(r"[가-힣A-Za-z]{2,24}\s+([+−-]?\d+\.\d+%?)", answer)
+    if (
+        ratio
+        and re.search(r"비율(?:은|이|[?？])", question)
+        and not re.search(r"이름|무엇과|어디와|명칭|어느|어떤", question)
+        and item.span.score > 0
+        and item.span.start == start + ratio.start(1)
+        and item.span.end == end
+        and not re.match(r"\s*(?:[%배만억조원]|퍼센트|이상|이하|초과|미만|포인트)", text[end:])
+    ):
+        return {**chosen, "start": item.span.start, "answer": ratio[1]}
     bounded = _BOUNDED.fullmatch(answer) or _BOUNDED.match(after)
     if (
         bounded
