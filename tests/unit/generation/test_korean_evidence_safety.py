@@ -78,3 +78,8 @@ def test_same_whole_literal_in_affirmative_clause_can_move_but_bad_evidence_fail
     assert safe_mention(doc, a, b) == b
     with pytest.raises(ValueError, match="verified"):
         safe_mention(doc, a, {**b, "start": 0})
+
+
+def test_quoted_contrast_does_not_borrow_the_previous_year():
+    body = "2025년 계획을 언급하며 “반면 2024년에는 6개 시설을 점검했다.”"
+    assert recover("2025년에 점검한 시설은 몇 개인가?", body) is None

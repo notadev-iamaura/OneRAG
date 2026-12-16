@@ -11,7 +11,7 @@ from .korean_corroborated_evidence import _verified, corroborate_misplaced_citat
 Span = dict[str, Any]
 _CLAUSE = re.compile(
     r"[;；\n]|,(?!\d)|(?<=[.!?。！？])(?:\s+|(?=[가-힣]))|"
-    r"\s+(?:반면(?:에)?|그러나|하지만|반대로)\s+|(?<=지만)\s+"
+    r"\s+[“‘]?(?:반면(?:에)?|그러나|하지만|반대로)\s+|(?<=지만)\s+"
 )
 _AMOUNT = re.compile(
     r"(?<![\d.,])[+−-]?\d+(?:,\d{3})*(?:\.\d+)?"

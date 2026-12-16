@@ -5,6 +5,7 @@ rag_pipeline.py 의 RAGPipeline 에서 분리한 단계 믹스인. 동작은 분
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from typing import TYPE_CHECKING, Any, cast
 
@@ -27,6 +28,36 @@ if TYPE_CHECKING:
 from .base import PipelineStateBase
 
 logger = get_logger(__name__)
+
+
+def _unchanged_speech(
+    original: str, public: str, answer: str, offsets: list[Any],
+) -> tuple[str, int, int] | None:
+    """Keep only a complete, unchanged quotation after a masked attribution."""
+    if (len(offsets) != 4 or not all(type(i) is int for i in offsets)
+            or len(original) != len(public) or original == public or not answer):
+        return None
+    left, start, end, right = offsets
+    if not (0 <= left <= start < end <= right and right - left == len(original)):
+        return None
+    a, b = start - left, end - left
+    if public[a:b] != answer or original[a:b] != answer:
+        return None
+    for match in re.finditer(r'“[^“”\n]{2,500}”|"[^"\n]{2,500}"', public):
+        if not match.start() < a < b < match.end():
+            continue
+        # Never recover text from the unmasked string. A change within the
+        # quotation, or truncation through the answer, invalidates offsets.
+        if (original[match.start():] == public[match.start():]
+                and original[:match.start()] != public[:match.start()]
+                and not re.search(r"아니라|철회|사실무근|부인했|오보|정정|반박", public)
+                and not re.match(r"(?:라는|라고|고)\s*(?:하지|말하지|밝히지)", public[match.end():])
+                and not re.search(
+                    r"하지\s*않|(?:말한|밝힌|한)\s*(?:사실|적)[이은]?\s*없|거짓|사실이\s*아니",
+                    public[match.end():],
+                )):
+            return match[0], left + match.start(), left + match.end()
+    return None
 
 
 class GenerationStageMixin(PipelineStateBase):
@@ -410,7 +441,19 @@ class GenerationStageMixin(PipelineStateBase):
                         citation_lost = True
                         break
                     offsets = [source.get(k) for k in ("quote_start", "answer_start", "answer_end", "quote_end")]
-                    if (agent_result.grounding_status == "verified_quotes" and len(excerpts) == 1
+                    original = source.get("cited_sentences") or []
+                    if (agent_result.grounding_status == "verified_quotes"
+                            and len(original) == len(excerpts) == 1
+                            and citation.get("cited_sentences") == excerpts
+                            and original != excerpts and self.privacy_masker
+                            and self.privacy_masker.mask_text(agent_result.answer) == agent_result.answer):
+                        speech = _unchanged_speech(original[0], excerpts[0], agent_result.answer, offsets)
+                        if speech and self.privacy_masker.mask_text(speech[0]) == speech[0]:
+                            text, at, stop = speech
+                            citation.update(cited_sentences=[text], quote_start=at, quote_end=stop,
+                                            answer_start=offsets[1], answer_end=offsets[2],
+                                            offset_basis="retrieved_chunk", offset_unit="unicode_codepoint")
+                    elif (agent_result.grounding_status == "verified_quotes" and len(excerpts) == 1
                             and citation.get("cited_sentences") == source.get("cited_sentences")
                             and all(type(i) is int for i in offsets)):
                         left, start, end, right = cast(list[int], offsets)
