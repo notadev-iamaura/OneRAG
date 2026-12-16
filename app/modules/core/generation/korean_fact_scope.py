@@ -72,6 +72,49 @@ def _different_event(
 ) -> bool:
     if re.search(r"각각|비교|차이|이전에는|처음에는|어머니의|아버지의", question):
         return False
+    # A period of service cannot establish the particular year of an event.
+    if (
+        re.search(r"해는|무슨\s*해|몇\s*년도|어느\s*해|연도는", question)
+        and not re.search(r"재임|재직|재위|임기|기간|부터|까지", question)
+        and re.fullmatch(r"\d{3,4}년?\s*[-~∼–]\s*\d{3,4}년?", answer)
+        and re.match(r"\s*(?:재임|재직|재위|임기)", after)
+    ):
+        return True
+    # In a causative clause a date can describe the fall of a different state.
+    subject = re.match(r"^([가-힣]{2,16})[이가은는]\s*언제\s*(?:패망|멸망)(?!시)", question)
+    if (
+        subject
+        and subject[1] not in quote
+        and re.match(r"(?:에)?\s*(?:멸망|패망)시(?:킨|켰|키)", after)
+    ):
+        return True
+    # A coordinated pair without an ordering is not a single winner or predecessor.
+    if (
+        re.search(r"중(?:에|에서)?\s*(?:먼저|나중에|가장\s*먼저)", question)
+        and re.search(r"사람|인물|누구|자는", question)
+        and re.fullmatch(r"[가-힣]{2,16}[와과]\s+[가-힣]{2,16}", answer)
+        and not re.search(r"동시|함께|나란히|공동|여럿|모두|먼저|나중", quote)
+    ):
+        return True
+    # An article may report a later cause in its title. Require the cause
+    # attached to the event, not merely a matching location or person.
+    cause = re.match(r"^([가-힣]{2,10})\s+때문에\s+", question)
+    if cause and cause[1] not in quote and re.search(r"[가-힣]{2,}하자\s", before):
+        return True
+    # "Started with A and changed to B" makes A the predecessor of B.
+    office_change = re.search(
+        r"(감독|대표|회장|장관)[을를]\s+([가-힣 ]{2,32}?)(?:으)?로\s+(?:바꿨|교체)", after
+    )
+    if (
+        office_change
+        and re.search(r"(?:새\s+)?" + office_change[1] + r"\s*$", before)
+        and re.match(r"[와과]\s+[^.!?\n]{1,30}시작", after)
+        and re.search(
+            re.escape(office_change[2]) + r"\s+" + office_change[1] + r"\s+(?:이후|다음|후임)",
+            question,
+        )
+    ):
+        return True
     # A biographical lead alone does not attribute a particular remark.
     if (
         re.search(

@@ -70,6 +70,38 @@ def complete_definition(question: str, item: Reading, row: Row) -> Row | None:
     name = item.document["title"]
     if defined := _defining_phrase(question, item, row):
         return defined
+    # A short form can be introduced after the full definition. Keep the
+    # complete predicate only when both names are explicitly linked.
+    request = re.fullmatch(
+        r"([가-힣]{2,24}?)(?:이란|란)\s*(?:무엇인가요?)?[?？]?", question.strip()
+    )
+    if request and item.support > 2 and name.startswith(request[1]) and name != request[1]:
+        body = item.document["content"]
+        prefix = body[row["quote_start"] : row["start"]]
+        suffix = body[row["end"] : row["quote_end"]]
+        alias = body[row["quote_end"] : row["quote_end"] + 100]
+        if (
+            re.fullmatch(r"\s*" + re.escape(name) + r"(?:\([^()\n]{0,90}\))?[은는]\s+", prefix)
+            and re.fullmatch(r"[을를]\s*(?:말한다|뜻한다|의미한다)[.。]", suffix)
+            and (
+                also := re.match(
+                    r"\s+"
+                    + re.escape(request[1])
+                    + r"(?:</b>)?(?:이?라고도|이?라) (?:부른다|한다)[.。]",
+                    alias,
+                )
+            )
+            and not _NEGATED.search(row["quote"])
+            and 8 <= len(row["answer"]) <= 150
+        ):
+            b = row["quote_end"] - 1
+            return {
+                **row,
+                "end": b,
+                "answer": body[row["start"] : b],
+                "quote_end": row["quote_end"] + also.end(),
+                "quote": row["quote"] + also[0],
+            }
     if (
         item.support <= 0
         or span.score <= 4

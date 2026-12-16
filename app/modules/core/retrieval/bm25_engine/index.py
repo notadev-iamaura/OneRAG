@@ -152,7 +152,7 @@ class BM25Index:
         # Sigmoid saturates at 1.0 for long queries. Normalize only after ranking.
         candidate_k = max(top_k, 10) if self._linked_titles and top_k > 3 else top_k
         if self.prefer_exact_mentions and top_k > 3:
-            candidate_k = max(candidate_k, 32)
+            candidate_k = max(candidate_k, 64)
         ranked = nsmallest(candidate_k, scores, key=lambda i: (-scores[i], self._documents[i]["id"]))
         hits = [
             {

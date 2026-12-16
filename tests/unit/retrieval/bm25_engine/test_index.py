@@ -218,3 +218,21 @@ def test_ambiguous_or_single_short_mentions_leave_bm25_order_intact(extra, query
 
     rows = [{"content": c} for c in ["가", "나", "다", "라", *extra]]
     assert prioritize_unique_mention(query, rows) == rows
+
+
+def test_deep_mention_requires_a_repeated_unique_term_and_has_a_fixed_search_limit():
+    from app.modules.core.retrieval.bm25_engine.linked_titles import prioritize_unique_mention
+
+    query = "가람누리개발이 인수한 회사의 설립일은?"
+    rows = [{"id": i, "content": "기업 소식"} for i in range(66)]
+    rows[34]["content"] = "가람누리개발"
+    assert prioritize_unique_mention(query, rows) == rows
+    rows[34]["content"] += "은 새 기업이다. 가람누리개발이 인수했다."
+    reordered = prioritize_unique_mention(query, rows)
+    assert reordered == rows[:3] + [rows[34]] + rows[3:34] + rows[35:]
+    rows[41]["content"] = "가람누리개발의 사업"
+    assert prioritize_unique_mention(query, rows) == rows
+    rows[41]["content"] = "하늘빛연구원 하늘빛연구원"
+    assert prioritize_unique_mention(query + " 하늘빛연구원은?", rows) == rows
+    rows[34], rows[64] = rows[64], rows[34]
+    assert prioritize_unique_mention(query, rows) == rows

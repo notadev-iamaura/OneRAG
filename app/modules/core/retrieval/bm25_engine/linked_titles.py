@@ -42,6 +42,30 @@ def prioritize_unique_mention(query: str, candidates: list[dict[str, Any]]) -> l
     """Keep the leading three hits. A unique, corroborated mention may earn the next slot."""
     if len(candidates) <= 4:
         return candidates
+    preferred = _nearby_match(query, candidates)
+    if preferred is not candidates:
+        return preferred
+    # A long Korean name can be split at a different boundary in the query.
+    # Look deeper only for a repeated literal that points to a single document.
+    terms = {_ENDING.sub("", w) for w in re.findall(r"[가-힣]{5,}", query[:512])}
+    anchors = {term for term in terms if len(term) >= 5}
+    if not anchors:
+        return candidates
+    texts = [doc["content"][:12000] for doc in candidates[:64]]
+    targets = set()
+    for term in anchors:
+        matches = [i for i, text in enumerate(texts) if term in text]
+        if len(matches) == 1 and texts[matches[0]].count(term) >= 2:
+            targets.add(matches[0])
+    if len(targets) != 1:
+        return candidates
+    index = targets.pop()
+    if index < 4:
+        return candidates
+    return candidates[:3] + [candidates[index]] + candidates[3:index] + candidates[index + 1 :]
+
+
+def _nearby_match(query: str, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
     words = set()
     for word in re.findall(r"[가-힣A-Za-z0-9]{3,}", query[:512]):
         term = _ENDING.sub("", word)

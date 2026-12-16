@@ -394,6 +394,40 @@ def _previous_count(question: str, item: Reading, chosen: Row) -> Row:
     return {**chosen, "answer": match[1], "start": a, "end": b}
 
 
+def dated_usage(question: str, readings: list[Reading]) -> Reading | None:
+    """Prefer a dated statement about usage to a period mentioned in passing."""
+    title = readings[0].document["title"]
+    if not 2 <= len(title) <= 36 or not re.fullmatch(
+        re.escape(title)
+        + r"(?:이|가|은|는)\s*언제(?:부터)?\s*(?:시작(?:되었|됐|되|했)|쓰이기 시작했)(?:는가요?|나요|습니까)[?？]?",
+        question,
+    ):
+        return None
+    matches = []
+    for item in readings:
+        s = item.span
+        if (
+            item.document["title"] != title
+            or item.support <= 2
+            or s.score < 10
+            or not re.fullmatch(
+                r"\d{3,4}년(?:대)?|\d{1,2}세기(?:\s*(?:초|초반|중엽|후반|말))?", s.answer
+            )
+            or re.search(r"아니|않|추정|가설|불명|의혹|오류|사실무근|정정", s.quote)
+        ):
+            continue
+        before = s.quote[: s.start - s.quote_start]
+        after = s.quote[s.end - s.quote_start :]
+        if re.search(
+            r"(?<!\w)"
+            + re.escape(title)
+            + r"[이가은는]\s*(?:본격적으로\s*)?(?:쓰이게\s*될\s*때|사용되기\s*시작한\s*때|시작된\s*시기)(?:부터)?[는가]\s*$",
+            before,
+        ) and re.match(r"(?:부터|이었|이다)", after):
+            matches.append(item)
+    return matches[0] if len(matches) == 1 else None
+
+
 def _entity_start(question: str, item: Reading, row: Row) -> Row:
     """Distinguish the start of the named entity's existence from a later merger."""
     title = item.document["title"]

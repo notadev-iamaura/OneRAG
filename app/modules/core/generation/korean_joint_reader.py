@@ -11,6 +11,7 @@ from ....lib.evidence_sentences import evidence_terms, sentence_window
 from .grounded_span import answer_offset
 from .korean_calendar_evidence import (
     calendar_context,
+    dated_usage,
     holder_name,
     more_precise_date,
     office_holder,
@@ -50,7 +51,7 @@ from .korean_question_constraints import (
     relation_supported,
     uncertain_date,
 )
-from .korean_record_evidence import record_evidence, term_origin
+from .korean_record_evidence import linked_count, record_evidence, term_origin
 from .korean_source_focus import (
     agreed_source,
     asked_extent,
@@ -60,6 +61,7 @@ from .korean_source_focus import (
     direct_definition,
     graduation_record,
     named_birth_record,
+    named_death_record,
     named_heading,
     statement_scope,
 )
@@ -760,6 +762,13 @@ def resolve(
     if raw.strip() == "NONE":
         item = readings[0]
         if (
+            not _remaining_share(question)
+            and not _COMPARISON.search(question)
+            and not missing_subject(question, item.document["title"], item.document["content"])
+        ):
+            if count := linked_count(question, item):
+                return _finalize(question, item, count, keep_position=True)
+        if (
             _remaining_share(question)
             or not supported_focus(question, item)
             or item.span.score <= 4
@@ -1050,6 +1059,8 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
         return _finalize(question, *definition, keep_position=True)
     if origin := term_origin(question, readings):
         return _finalize(question, origin, vars(origin.span), keep_position=True)
+    if usage := dated_usage(question, readings):
+        return _finalize(question, usage, vars(usage.span), keep_position=True)
     agreed = agreed_source(question, readings)
     if not _remaining_share(question) and confident(question, first, tuple(readings[1:])):
         if agreed:
@@ -1074,7 +1085,10 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
                 checked = resolve(question, [alt], nearby, confirmation)
                 if checked and (checked["start"], checked["end"]) == (alt.span.start, alt.span.end):
                     return checked
-    if answer and (record := named_birth_record(question, answer, readings)):
+    if answer and (
+        record := named_birth_record(question, answer, readings)
+        or named_death_record(question, answer, readings)
+    ):
         return _finalize(question, *record, keep_position=True) or answer
     if (
         answer

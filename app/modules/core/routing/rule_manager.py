@@ -16,6 +16,19 @@ from ....lib.logger import get_logger
 logger = get_logger(__name__)
 
 
+def _asks_about_diet(utterance: str, subjects: list[str]) -> bool:
+    """Recognize a standalone staple-food question without hiding financial requests."""
+    match = re.fullmatch(
+        r"([가-힣]{2,18})의\s+주식[은이]\s*(?:무엇|뭐)(?:인가요?|입니까|예요|야|지)?",
+        utterance,
+    )
+    return bool(
+        match
+        and "주식" not in match[1]
+        and any(s and match[1].endswith(s) for s in subjects)
+    )
+
+
 class DynamicRuleManager:
     """
     동적 YAML 규칙 관리자
@@ -169,6 +182,9 @@ class DynamicRuleManager:
                         if keyword_normalized in term and term != keyword_normalized:
                             remaining = remaining.replace(term, " ")
                     matches = keyword_normalized in remaining
+                    if (matches and keyword_normalized == "주식" and language == "ko"
+                            and _asks_about_diet(utterance, rule_config.get("staple_food_subjects", []))):
+                        matches = False
                 if matches:
                     logger.info(f"Rule matched: '{rule_name}' (keyword: '{keyword}')")
 

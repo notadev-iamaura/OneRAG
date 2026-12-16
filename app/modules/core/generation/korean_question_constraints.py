@@ -128,6 +128,32 @@ def partial_relief(question: str, quote: str) -> bool:
 def incompatible(question: str, quote: str, title: str, body: str) -> bool:
     if numbered_office(question, quote) is False or partial_relief(question, quote):
         return True
+    # Two events of the same type may affect the same region. A count
+    # for one of them is not evidence for the other.
+    storm = re.match(
+        r"^(태풍|허리케인|사이클론)\s+([가-힣A-Za-z]{2,20}?)(?:으로|로|에|의|이|가)\s", question
+    )
+    if (
+        storm
+        and re.match(re.escape(storm[1]) + r"\s+", title)
+        and storm[2] not in title
+        and storm[2] not in body
+    ):
+        return True
+    # Preserve sub-year precision in a dated cost record.
+    duration = re.search(r"(?<![\d.])([1-9]\d?)년간", question)
+    if (
+        duration
+        and re.search(r"비용|개발비|소요액|예산", question)
+        and re.match(r"\s*(?:연구|사업|개발|공사)?(?:개발)?(?:비|비용|예산)\s*[:：]", quote)
+        and body.count(quote) == 1
+    ):
+        context = body[: body.index(quote)].split("\n\n")[-1][-180:]
+        recorded = re.findall(
+            r"(?:연구|사업|개발|공사)\s*기간\s*[:：]\s*(\d+)년(?:\s*(\d+)개월)?", context
+        )
+        if len(recorded) == 1 and (recorded[0][0] != duration[1] or int(recorded[0][1] or 0) > 0):
+            return True
     # A nearby landmark in another city cannot supply a count for the named river.
     river = re.match(r"^([가-힣]{2,12})\s+강(?:에는|에|의|에서)\s+", question)
     if (

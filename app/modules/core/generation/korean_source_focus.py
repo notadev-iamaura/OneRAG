@@ -18,7 +18,8 @@ _EVENT = re.compile(
 )
 _DATE = r"\d{3,4}년(?:\s*\d{1,2}월(?:\s*\d{1,2}일)?)?"
 _LIFESPAN = re.compile(
-    rf"^\s*([가-힣 ]{{2,56}})\s*\([^()\d\n]{{0,80}}?({_DATE})\s*[~∼–-]\s*({_DATE})\)"
+    r"^\s*([가-힣 ]{2,56})\s*\((?:[^()\d\n]|\([^()\d\n]{1,32}\)){0,80}?"
+    rf"({_DATE}|[?？])\s*[~∼–-]\s*({_DATE})\)"
 )
 _NEGATED = re.compile(r"아니|아닌|못했|않았|오보|부인했|허위|가설|미확인|정정|추정")
 
@@ -425,6 +426,59 @@ def attributed_repeat(question: str, item: Reading, row: Row) -> Row | None:
         "quote_start": proposal.quote_start,
         "quote_end": proposal.quote_end,
     }
+
+
+def named_death_record(
+    question: str, chosen: Row, readings: list[Reading]
+) -> tuple[Reading, Row] | None:
+    """A question mark for an unknown birth date can split the named life record."""
+    person = re.fullmatch(
+        r"([가-힣 ]{2,40}?)(?:의)?\s+(?:사망일|사망\s*연도|별세일)[은는이가]?\s*(?:언제(?:인가요?|입니까)?)?[?？]?",
+        question.strip(),
+    )
+    if not person or not re.fullmatch(_DATE, chosen["answer"]):
+        return None
+    title = person[1]
+    source = next((x for x in readings if x.document["id"] == chosen["source_id"]), None)
+    if (
+        not source
+        or source.document["title"] != title
+        or source.span.score < 8
+        or source.support <= 0
+        or source.span.answer != chosen["answer"]
+    ):
+        return None
+    matches = []
+    for x in readings:
+        if x is source or x.document["title"] != title or x.support < 2:
+            continue
+        body = x.document["content"]
+        record = _LIFESPAN.match(body)
+        if not record or record[1].strip() != title or record[2] not in {"?", "？"}:
+            continue
+        if record[3] != chosen["answer"]:
+            return None
+        stop = re.match(r"[은는이가]\s+[^.?!。\n]{1,140}[.。]", body[record.end() :])
+        if not stop:
+            continue
+        end = record.end() + stop.end()
+        if _NEGATED.search(body[:end]):
+            continue
+        matches.append(
+            (
+                x,
+                {
+                    **vars(x.span),
+                    "answer": record[3],
+                    "start": record.start(3),
+                    "end": record.end(3),
+                    "quote_start": 0,
+                    "quote_end": end,
+                    "quote": body[:end],
+                },
+            )
+        )
+    return matches[0] if len(matches) == 1 else None
 
 
 def named_birth_record(
@@ -933,8 +987,33 @@ def statement_scope(question: str, item: Reading, selected: Row) -> Row:
 
 
 def asked_extent(question: str, item: Reading, selected: Row) -> int | None:
-    """Return the length of a complete date or count when followed by a redundant qualifier."""
+    """Return the length of an attested answer without a redundant qualifier."""
     answer = selected["answer"]
+    if item.support > 0 and item.span.score > 4 and item.span.start == selected["start"]:
+        # A suffix meaning "for" is redundant, but the unit itself is essential.
+        period = re.fullmatch(r"(\d{1,4}\s*(?:년|개월|주|일|시간))간", answer)
+        if (
+            period
+            and re.search(r"얼마\s*동안|얼마나\s*오래|기간[은이]|임기[는가]", question)
+            and not re.search(r"최[대소]|초과|미만|이상|이하|약\s*\d|부터.*까지", question)
+            and any(
+                s.start == selected["start"] and s.score > 4 and s.answer == period[1]
+                for s in (item.span, *item.alternatives)
+            )
+        ):
+            return period.end(1)
+        full = re.fullmatch(
+            r"([가-힣]{3,4})\s+(교수|판사|검사|변호사|연구원|기자|박사|의원|감독|원장|장관|회장|위원장)",
+            answer,
+        )
+        if (
+            full
+            and item.span.answer == full[1]
+            and re.search(r"(?:이름|성명)[은이가을를]?", question)
+            and not re.search(r"직함|직책|직업|소속|함께|각각|포함|이름과|성명과", question)
+            and re.match(r"[이가은는의](?:\s|[,.])", item.document["content"][selected["end"] :])
+        ):
+            return full.end(1)
     if item.support > 2 and re.search(r"(?:사용|이용|활용).*?(?:수단|방식|기법|기술)", question):
         # Keep an acronym and its original expansion together. A generic
         # label outside the parentheses is not part of the technology name.
