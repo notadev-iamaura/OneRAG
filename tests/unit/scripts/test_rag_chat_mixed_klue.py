@@ -363,3 +363,91 @@ def test_unexecuted_inputs_cannot_be_replaced_by_a_development_dataset():
     record["original"]["split"] = "development"
     with pytest.raises(ValueError, match="held-out archive"):
         mixed._check_unused("final", {}, record, {})
+
+
+def test_replay_only_excludes_any_observed_first_hit_and_all_question_articles(
+    monkeypatch, tmp_path
+):
+    rows = [{"guid": "old", "context": "과거 질문의 원문"}]
+    previous = digest(rows[0]["context"])[:20]
+    hits = [["first", "other", "eligible", previous], ["other", "first"]]
+    archive = {"batch": {"questions": ["old"], "rankings": hits}}
+    proof = tmp_path / "rankings.json"
+    proof.write_bytes(encode(archive))
+    monkeypatch.setattr(mixed, "ARCHIVED_RANKINGS", proof)
+    monkeypatch.setattr(mixed, "_archived_sources", lambda *args: set())
+    lock = {
+        "proof_sha256": sha(proof.read_bytes()),
+        "observed_top1_sha256": {"batch": sha(encode([["first"], ["other"]]))},
+        "source_count": 1,
+        "source_pool_sha256": sha(encode(["eligible"])),
+    }
+    assert mixed._replay_only_sources(rows, lock) == {"eligible"}
+    swapped = {**lock, "observed_top1_sha256": {"batch": sha(encode([["other"], ["first"]]))}}
+    with pytest.raises(ValueError, match="first hits"):
+        mixed._replay_only_sources(rows, swapped)
+    with pytest.raises(ValueError, match="source pool"):
+        mixed._replay_only_sources(rows, {**lock, "source_count": 2})
+    proof.write_bytes(encode({}))
+    with pytest.raises(ValueError, match="replay-only evidence"):
+        mixed._replay_only_sources(rows, lock)
+
+
+def test_replay_only_has_its_own_history_and_disjoint_official_panels():
+    lock = panels.indexed_reservation("round-12")
+    assert lock["parent_unused_sha256"] == panels.UNUSED_SHA
+    assert sha(encode(lock)) == panels.REPLAY_ONLY_SHA
+    ranks = json.loads(mixed.ARCHIVED_RANKINGS.read_bytes())
+    first, later, old_questions = set(), set(), set()
+    for name, group in ranks.items():
+        hits = group["rankings"]
+        assert sha(encode([hit[:1] for hit in hits])) == lock["observed_top1_sha256"][name]
+        first.update(hit[0] for hit in hits)
+        later.update(doc for hit in hits for doc in hit[1:])
+        old_questions.update(group["questions"])
+    used, wiki, ty_docs, ty_questions = set(), set(), set(), set()
+    for i in range(1, 16):
+        name = f"round-{i}"
+        ty = panels._round_spec(name, "tydi")
+        if i < 4:
+            core = panels._round_spec(name, "klue")
+            extra = set()
+        else:
+            spec = (
+                mixed.reservation()
+                if i == 4
+                else panels.indexed_reservation(name)["panels"][name]["klue"]
+            )
+            core = spec["klue"]
+            extra = {doc["id"] for doc in spec["wiki"]["documents"]}
+        articles = set(core["documents"])
+        if i >= 12:
+            assert panels.reservation_sha(name) == panels.REPLAY_ONLY_SHA
+            assert spec["corpus_kind"] == "replay-only"
+            assert len(articles) == len(set(core["questions"])) == 80
+            assert len(extra) == 432 and not extra & (wiki | used | articles)
+            assert articles <= later - first - used - wiki
+            assert old_questions.isdisjoint(core["questions"])
+            assert len(set(ty["questions"])) == 40 and ty_questions.isdisjoint(ty["questions"])
+            assert len(set(ty["documents"])) == 80 and ty_docs.isdisjoint(ty["documents"])
+            assert set(ty["shards"]) == ({"11"} if i == 12 else {str(j) for j in range(2, 12)})
+        used.update(articles)
+        old_questions.update(core["questions"])
+        wiki.update(extra)
+        ty_docs.update(ty["documents"])
+        ty_questions.update(ty["questions"])
+
+
+def test_new_reservation_and_every_input_shard_must_be_verified(tmp_path, monkeypatch):
+    spec = panels.indexed_reservation("round-12")
+    path = tmp_path / "changed.json"
+    path.write_bytes(encode({**spec, "parent_unused_sha256": "0" * 64}))
+    monkeypatch.setattr(panels, "REPLAY_ONLY_LOCK", path)
+    with pytest.raises(ValueError, match="Changed replay-only"):
+        panels.indexed_reservation("round-12")
+    monkeypatch.setattr(panels, "REPLAY_ONLY_SHA", sha(path.read_bytes()))
+    with pytest.raises(ValueError, match="Unrelated replay-only"):
+        panels.indexed_reservation("round-13")
+    (tmp_path / "train-00011-of-00012.parquet").write_bytes(b"damaged")
+    with pytest.raises(ValueError, match="checksum"):
+        panels._shard_members(tmp_path, spec["panels"]["round-12"]["tydi"])

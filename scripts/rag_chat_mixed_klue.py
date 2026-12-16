@@ -172,6 +172,34 @@ def _archived_sources(rows: list[Row], lock: Row, *, replay: bool = False) -> se
     return available
 
 
+def _replay_only_sources(rows: list[Row], lock: Row) -> set[str]:
+    """Use ranks 2–8 from the replay only. A first hit in any run always disqualifies a source."""
+    archived = panels.indexed_reservation("round-7")
+    # Validate the pinned raw table against the older corpus, questions and replay first.
+    _archived_sources(rows, archived)
+    raw = ARCHIVED_RANKINGS.read_bytes()
+    if td.sha(raw) != lock["proof_sha256"]:
+        raise ValueError("Changed replay-only evidence")
+    sources = {row["guid"]: digest(row["context"])[:20] for row in rows}
+    replayed: set[str] = set()
+    excluded: set[str] = set()
+    for key, source in json.loads(raw).items():
+        hits = source["rankings"]
+        observed = [ranking[:1] for ranking in hits]
+        if td.sha(td.encode(observed)) != lock["observed_top1_sha256"][key]:
+            raise ValueError("Replay does not match the observed first hits")
+        excluded.update(sources[q] for q in source["questions"])
+        excluded.update(hit[0] for hit in observed)
+        replayed.update(doc for ranking in hits for doc in ranking[1:])
+    eligible = replayed - excluded
+    if (
+        len(eligible) != lock["source_count"]
+        or td.sha(td.encode(sorted(eligible))) != lock["source_pool_sha256"]
+    ):
+        raise ValueError("Changed replay-only source pool")
+    return eligible
+
+
 def _indexed_spec(rows: list[Row], earlier: Row, name: str) -> Row:
     first = panels.indexed_reservation()
     if first["parent_mixed_sha256"] != MIXED_SHA:
@@ -183,12 +211,21 @@ def _indexed_spec(rows: list[Row], earlier: Row, name: str) -> Row:
         prior = panels.indexed_reservation(previous)["panels"][previous]["klue"]
         omit.update(prior["klue"]["documents"])
         omit.update(v["id"] for v in prior["wiki"]["documents"])
-    if name == "round-7" or name in panels.REPLAY_ROUNDS or name in panels.UNUSED_ROUNDS:
+    replay_only = name in panels.REPLAY_ONLY_ROUNDS
+    if (
+        name == "round-7"
+        or name in panels.REPLAY_ROUNDS
+        or name in panels.UNUSED_ROUNDS
+        or replay_only
+    ):
         omit.update(earlier["klue"]["documents"])
-        if name in panels.REPLAY_ROUNDS or name in panels.UNUSED_ROUNDS:
+        if name != "round-7":
             for number in (1, 2, 3):
                 omit.update(panels._round_spec(f"round-{number}", "klue")["documents"])
-        unused = _archived_sources(rows, lock, replay=name in panels.REPLAY_ROUNDS) - omit
+        if replay_only:
+            unused = _replay_only_sources(rows, lock) - omit
+        else:
+            unused = _archived_sources(rows, lock, replay=name in panels.REPLAY_ROUNDS) - omit
     else:
         rankings = json.loads(PRIOR_RANKINGS.read_bytes())
         if name == "round-6":
@@ -206,7 +243,9 @@ def _indexed_spec(rows: list[Row], earlier: Row, name: str) -> Row:
             "round-9": 327,
             "round-10": 301,
             "round-11": 221,
+            **{k: 842 - 80 * i for i, k in enumerate(panels.REPLAY_ONLY_ROUNDS)},
         }[name]
+        or (replay_only and spec.get("corpus_kind") != "replay-only")
         or len(chosen) != 80
         or not chosen.issubset(unused)
         or chosen != set(spec["klue"]["documents"])
@@ -235,7 +274,7 @@ def _add_background(panel: Row, spec: Row, articles: list[Row]) -> Row:
     questions = {q["id"] for q in panel["questions"]}
     original = {d["id"] for d in panel["corpus"]}
     assignments = Counter(row["query_id"] for row in spec["wiki"]["documents"])
-    indexed = spec.get("corpus_kind") == "indexed-only"
+    indexed = spec.get("corpus_kind") in {"indexed-only", "replay-only"}
     if (
         len(questions) != 80
         or set(assignments) != questions

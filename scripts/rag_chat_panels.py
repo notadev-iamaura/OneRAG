@@ -30,7 +30,17 @@ REPLAY_ROUNDS = ("round-8", "round-9")
 UNUSED_LOCK = LOCK.with_name("rag-chat-unused-reserve.json")
 UNUSED_SHA = "0ad831866758e6ba08530c41ee7b2f2359c23a2efd508ec5d679ee0415c2564f"
 UNUSED_ROUNDS = ("round-10", "round-11")
-INDEXED_ROUNDS = ("round-5", "round-6", "round-7", *REPLAY_ROUNDS, *UNUSED_ROUNDS)
+REPLAY_ONLY_LOCK = LOCK.with_name("rag-chat-replay-only-reserve.json")
+REPLAY_ONLY_SHA = "8a852fe55bf078f48c83454953798650de3a32f7307086306b9fbb579eca90fd"
+REPLAY_ONLY_ROUNDS = ("round-12", "round-13", "round-14", "round-15")
+INDEXED_ROUNDS = (
+    "round-5",
+    "round-6",
+    "round-7",
+    *REPLAY_ROUNDS,
+    *UNUSED_ROUNDS,
+    *REPLAY_ONLY_ROUNDS,
+)
 
 
 def _klue(rows: list[Row], spec: Row) -> Row:
@@ -114,6 +124,8 @@ def rebuild(dataset: str, source: Path) -> Row:
 
 
 def reservation_sha(name: str) -> str:
+    if name in REPLAY_ONLY_ROUNDS:
+        return REPLAY_ONLY_SHA
     if name in UNUSED_ROUNDS:
         return UNUSED_SHA
     if name in REPLAY_ROUNDS:
@@ -179,7 +191,18 @@ def indexed_reservation(name: str = "round-5") -> Row:
     unused: Row = json.loads(raw)
     if unused["parent_replay_sha256"] != REPLAY_SHA:
         raise ValueError("Unrelated unused reservation")
-    return unused
+    if name in UNUSED_ROUNDS:
+        return unused
+    raw = REPLAY_ONLY_LOCK.read_bytes()
+    if td.sha(raw) != REPLAY_ONLY_SHA:
+        raise ValueError("Changed replay-only reservation")
+    later: Row = json.loads(raw)
+    if (
+        later["parent_unused_sha256"] != UNUSED_SHA
+        or later["proof_sha256"] != archived["proof_sha256"]
+    ):
+        raise ValueError("Unrelated replay-only reservation")
+    return later
 
 
 def _round_spec(name: str, dataset: str) -> Row:
@@ -193,6 +216,20 @@ def _round_spec(name: str, dataset: str) -> Row:
         raise ValueError("No independent panel reserved for this dataset and round")
     spec: Row = datasets[dataset]
     return spec
+
+
+def _shard_members(source: Path, spec: Row) -> list[Row]:
+    """Verify each full table, keeping only complete, reserved Korean articles in memory."""
+    wanted = set(spec["documents"])
+    if len(wanted) != 80 or len(set(spec["questions"])) != 40:
+        raise ValueError("Invalid TyDi reservation size")
+    rows: list[Row] = []
+    for key, expected in sorted(spec["shards"].items(), key=lambda item: int(item[0])):
+        path = source / f"train-{int(key):05d}-of-00012.parquet"
+        for row in holdouts.rows_ko(path, expected):
+            if td.fingerprint(row["document_plaintext"]) in wanted:
+                rows.append(row)
+    return rows
 
 
 def rebuild_round(
@@ -212,7 +249,11 @@ def rebuild_round(
     elif dataset == "klue":
         panel = _klue(parquet_rows(source, td.TRAIN_SHA256), spec)
     else:
-        rows = holdouts.rows_ko(source, spec["sha256"])
+        rows = (
+            _shard_members(source, spec)
+            if name in REPLAY_ONLY_ROUNDS
+            else holdouts.rows_ko(source, spec["sha256"])
+        )
         panel = _tydi(rows, spec, single_annotation=True)
     if td.sha(td.encode(panel)) != spec["fingerprint"]:
         raise ValueError("The reconstructed model comparison panel has changed")
