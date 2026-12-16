@@ -33,6 +33,9 @@ UNUSED_ROUNDS = ("round-10", "round-11")
 REPLAY_ONLY_LOCK = LOCK.with_name("rag-chat-replay-only-reserve.json")
 REPLAY_ONLY_SHA = "8a852fe55bf078f48c83454953798650de3a32f7307086306b9fbb579eca90fd"
 REPLAY_ONLY_ROUNDS = ("round-12", "round-13", "round-14", "round-15")
+INDEXED_TYDI_ROUND = "round-16"
+INDEXED_TYDI_LOCK = LOCK.with_name("rag-chat-indexed-tydi-reserve.json")
+INDEXED_TYDI_SHA = "88ca222cc8e5aabee99f4ceec2eee82f41654c5b0d61589373c84bcd9ed5b163"
 INDEXED_ROUNDS = (
     "round-5",
     "round-6",
@@ -40,6 +43,7 @@ INDEXED_ROUNDS = (
     *REPLAY_ROUNDS,
     *UNUSED_ROUNDS,
     *REPLAY_ONLY_ROUNDS,
+    INDEXED_TYDI_ROUND,
 )
 
 
@@ -124,6 +128,8 @@ def rebuild(dataset: str, source: Path) -> Row:
 
 
 def reservation_sha(name: str) -> str:
+    if name == INDEXED_TYDI_ROUND:
+        return INDEXED_TYDI_SHA
     if name in REPLAY_ONLY_ROUNDS:
         return REPLAY_ONLY_SHA
     if name in UNUSED_ROUNDS:
@@ -202,7 +208,15 @@ def indexed_reservation(name: str = "round-5") -> Row:
         or later["proof_sha256"] != archived["proof_sha256"]
     ):
         raise ValueError("Unrelated replay-only reservation")
-    return later
+    if name in REPLAY_ONLY_ROUNDS:
+        return later
+    raw = INDEXED_TYDI_LOCK.read_bytes()
+    if td.sha(raw) != INDEXED_TYDI_SHA:
+        raise ValueError("Changed indexed TyDi reservation")
+    union: Row = json.loads(raw)
+    if union["parent_replay_only_sha256"] != REPLAY_ONLY_SHA:
+        raise ValueError("Unrelated indexed TyDi reservation")
+    return union
 
 
 def _round_spec(name: str, dataset: str) -> Row:
@@ -232,6 +246,41 @@ def _shard_members(source: Path, spec: Row) -> list[Row]:
     return rows
 
 
+def _verify_indexed_tydi(spec: Row, panel: Row) -> None:
+    """Keep only the seven predeclared background articles, with every original passage."""
+    owners = {f"round-{i}": _round_spec(f"round-{i}", "tydi") for i in range(1, 16)}
+    previous = {doc for entry in owners.values() for doc in entry["documents"]}
+    asked = {q for entry in owners.values() for q in entry["questions"]}
+    receipts = spec["indexed_questions"]
+    if (
+        len(receipts) != 7
+        or len({x["article"] for x in receipts}) != 7
+        or len({x["question"] for x in receipts}) != 7
+        or len({x["title_sha256"] for x in receipts}) != 7
+        or set(spec["documents"]) & previous != {x["article"] for x in receipts}
+        or set(spec["questions"]) & asked
+    ):
+        raise ValueError("Unexpected indexed TyDi overlap")
+    positives = {x["id"]: x["source_id"] for x in panel["labels"] if x["answerable"]}
+    if len(positives) != 20 or len(panel["labels"]) != 40 or len(set(spec["documents"])) != 80:
+        raise ValueError("Unexpected indexed TyDi denominator")
+    for receipt in receipts:
+        prior = receipt["source_round"]
+        passages = sorted(
+            doc["id"]
+            for doc in panel["corpus"]
+            if td.fingerprint(doc["title"]) == receipt["title_sha256"]
+        )
+        if (
+            prior not in {f"round-{i}" for i in range(1, 13)}
+            or receipt["article"] not in owners[prior]["documents"]
+            or positives.get(receipt["question"]) not in passages
+            or len(passages) != receipt["passages"]
+            or td.sha(td.encode(passages)) != receipt["passages_sha256"]
+        ):
+            raise ValueError("Indexed TyDi article differs from its receipt")
+
+
 def rebuild_round(
     name: str, dataset: str, source: Path | None, *, prepared_dir: Path | None = None
 ) -> Row:
@@ -251,10 +300,12 @@ def rebuild_round(
     else:
         rows = (
             _shard_members(source, spec)
-            if name in REPLAY_ONLY_ROUNDS
+            if name in REPLAY_ONLY_ROUNDS or name == INDEXED_TYDI_ROUND
             else holdouts.rows_ko(source, spec["sha256"])
         )
         panel = _tydi(rows, spec, single_annotation=True)
     if td.sha(td.encode(panel)) != spec["fingerprint"]:
         raise ValueError("The reconstructed model comparison panel has changed")
+    if name == INDEXED_TYDI_ROUND:
+        _verify_indexed_tydi(spec, panel)
     return panel

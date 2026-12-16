@@ -200,6 +200,20 @@ def _replay_only_sources(rows: list[Row], lock: Row) -> set[str]:
     return eligible
 
 
+def _remaining_sources(rows: list[Row], sources: dict[str, str]) -> set[str]:
+    """Reconstruct all five historical pools before excluding the already assigned articles."""
+    rankings = json.loads(PRIOR_RANKINGS.read_bytes())
+    rankings["round-4"] = json.loads(MIXED_RANKING.read_bytes())
+    available = _check_prior_rankings(
+        panels.indexed_reservation("round-6")["prior_index"], rankings, sources
+    )
+    for name in ("round-7", "round-8", "round-10"):
+        earlier = panels.indexed_reservation(name)
+        available.update(_archived_sources(rows, earlier, replay=name in panels.REPLAY_ROUNDS))
+    available.update(_replay_only_sources(rows, panels.indexed_reservation("round-12")))
+    return available
+
+
 def _indexed_spec(rows: list[Row], earlier: Row, name: str) -> Row:
     first = panels.indexed_reservation()
     if first["parent_mixed_sha256"] != MIXED_SHA:
@@ -212,7 +226,17 @@ def _indexed_spec(rows: list[Row], earlier: Row, name: str) -> Row:
         omit.update(prior["klue"]["documents"])
         omit.update(v["id"] for v in prior["wiki"]["documents"])
     replay_only = name in panels.REPLAY_ONLY_ROUNDS
-    if (
+    if name == panels.INDEXED_TYDI_ROUND:
+        # Some unused questions come from the early indexes. Keep the original
+        # exclusion of actual hits and question sources in _check_prior_rankings.
+        unused = _remaining_sources(rows, sources) - omit
+        if (
+            len(unused) != lock["source_count"]
+            or td.sha(td.encode(sorted(unused))) != lock["source_pool_sha256"]
+            or lock["panels"][name]["klue"]["corpus_kind"] != "indexed-union"
+        ):
+            raise ValueError("Changed union of unseen KLUE question sources")
+    elif (
         name == "round-7"
         or name in panels.REPLAY_ROUNDS
         or name in panels.UNUSED_ROUNDS
@@ -244,6 +268,7 @@ def _indexed_spec(rows: list[Row], earlier: Row, name: str) -> Row:
             "round-10": 301,
             "round-11": 221,
             **{k: 842 - 80 * i for i, k in enumerate(panels.REPLAY_ONLY_ROUNDS)},
+            panels.INDEXED_TYDI_ROUND: 1537,
         }[name]
         or (replay_only and spec.get("corpus_kind") != "replay-only")
         or len(chosen) != 80
@@ -274,7 +299,7 @@ def _add_background(panel: Row, spec: Row, articles: list[Row]) -> Row:
     questions = {q["id"] for q in panel["questions"]}
     original = {d["id"] for d in panel["corpus"]}
     assignments = Counter(row["query_id"] for row in spec["wiki"]["documents"])
-    indexed = spec.get("corpus_kind") in {"indexed-only", "replay-only"}
+    indexed = spec.get("corpus_kind") in {"indexed-only", "replay-only", "indexed-union"}
     if (
         len(questions) != 80
         or set(assignments) != questions

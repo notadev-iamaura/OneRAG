@@ -451,3 +451,66 @@ def test_new_reservation_and_every_input_shard_must_be_verified(tmp_path, monkey
     (tmp_path / "train-00011-of-00012.parquet").write_bytes(b"damaged")
     with pytest.raises(ValueError, match="checksum"):
         panels._shard_members(tmp_path, spec["panels"]["round-12"]["tydi"])
+
+
+def test_indexed_tydi_separates_seven_unreturned_backgrounds_from_fresh_sources():
+    name = panels.INDEXED_TYDI_ROUND
+    lock = panels.indexed_reservation(name)
+    assert sha(encode(lock)) == panels.reservation_sha(name) == panels.INDEXED_TYDI_SHA
+    assert lock["parent_replay_only_sha256"] == panels.REPLAY_ONLY_SHA
+    assert len(lock["tydi_prior_rankings_sha256"]) == 15
+    for ranks in lock["tydi_prior_rankings_sha256"].values():
+        assert set(ranks) == {"original-search", "baseline", "candidate"}
+        assert ranks["baseline"] == ranks["candidate"]
+    k = lock["panels"][name]["klue"]
+    assert k["corpus_kind"] == "indexed-union"
+    assert len(set(k["klue"]["documents"])) == len(set(k["klue"]["questions"])) == 80
+    extra = {x["id"] for x in k["wiki"]["documents"]}
+    assert len(extra) == 432 and not extra.intersection(k["klue"]["documents"])
+    ty = panels._round_spec(name, "tydi")
+    assert len(set(ty["documents"])) == 80 and len(set(ty["questions"])) == 40
+    assert ty["documents_count"] == 2862
+    receipts = ty["indexed_questions"]
+    assert len(receipts) == len({x["article"] for x in receipts}) == 7
+    assert len({x["question"] for x in receipts} & set(ty["questions"])) == 7
+    assert sum(x["passages"] for x in receipts) == 316
+    overlap = set()
+    for i in range(1, 16):
+        prev = f"round-{i}"
+        earlier = panels._round_spec(prev, "tydi")
+        assert not set(ty["questions"]).intersection(earlier["questions"])
+        included = set(ty["documents"]).intersection(earlier["documents"])
+        assert included == {x["article"] for x in receipts if x["source_round"] == prev}
+        assert not included or i <= 12
+        overlap.update(included)
+        if i < 4:
+            core = panels._round_spec(prev, "klue")
+        else:
+            old = (
+                mixed.reservation()
+                if i == 4
+                else panels.indexed_reservation(prev)["panels"][prev]["klue"]
+            )
+            core = old["klue"]
+            assert extra.isdisjoint(x["id"] for x in old["wiki"]["documents"])
+        assert extra.isdisjoint(core["documents"])
+        assert set(k["klue"]["questions"]).isdisjoint(core["questions"])
+    assert len(overlap) == 7
+
+
+def test_indexed_tydi_rejects_replaced_receipts_and_unrelated_input(tmp_path, monkeypatch):
+    name = panels.INDEXED_TYDI_ROUND
+    lock = panels.indexed_reservation(name)
+    ty = deepcopy(lock["panels"][name]["tydi"])
+    ty["indexed_questions"].pop()
+    with pytest.raises(ValueError, match="overlap"):
+        panels._verify_indexed_tydi(ty, {})
+    lock["parent_replay_only_sha256"] = "changed"
+    path = tmp_path / "indexed.json"
+    path.write_bytes(encode(lock))
+    monkeypatch.setattr(panels, "INDEXED_TYDI_LOCK", path)
+    with pytest.raises(ValueError, match="Changed indexed TyDi"):
+        panels.indexed_reservation(name)
+    monkeypatch.setattr(panels, "INDEXED_TYDI_SHA", sha(path.read_bytes()))
+    with pytest.raises(ValueError, match="Unrelated indexed TyDi"):
+        panels.indexed_reservation(name)
