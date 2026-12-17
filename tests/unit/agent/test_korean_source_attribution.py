@@ -49,7 +49,7 @@ def test_article_cascade_can_search_beyond_only_labels(monkeypatch):
     q = "햇결은 무엇을 지원하나?"
     items = tags + [grant]
     monkeypatch.setattr(
-        agent, "_joint_readings", lambda p, q, docs: [x for x in items if x.document in docs]
+        agent, "_joint_readings", lambda p, q, docs, **kw: [x for x in items if x.document in docs]
     )
     assert agent._article_readings(None, q, [x.document for x in items]) == [grant]
     items[-1] = passage("분류:창작 단체", "창작 단체", key="e")

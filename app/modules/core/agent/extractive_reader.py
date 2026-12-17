@@ -265,17 +265,27 @@ def _support_scores(verifier: Any, question: str, docs: list[dict[str, Any]]) ->
 
 
 def _joint_readings(profile: ExtractiveReaderConfig, question: str,
-                    documents: list[dict[str, Any]]) -> list[Reading]:
+                    documents: list[dict[str, Any]], *, challenger: bool = False) -> list[Reading]:
     with _inference_lock:
+        groups = _load_reader(profile).propose(question, documents, limit=8)
+        if len(groups) != len(documents) or not all(groups):
+            raise ValueError("Missing Korean span proposals")
+        if challenger:
+            from ..generation.korean_question_constraints import missing_subject
+
+            # The second group can replace the first only under these same
+            # necessary conditions. Never score a reduced set of competitors.
+            if not any(
+                pool[0].score > 8 and not missing_subject(question, doc["title"], doc["content"])
+                for doc, pool in zip(documents, groups, strict=True)
+            ):
+                return []
         verifier = _load_sufficiency(profile.sufficiency_model_dir, profile.device, profile.mps_half)
         scores = _support_scores(verifier, question, documents)
-        groups = _load_reader(profile).propose(question, documents, limit=8)
         readings = []
         late = []
         windows = []
         for doc, pool, score in zip(documents, groups, scores, strict=True):
-            if not pool:
-                raise ValueError("Missing Korean span proposals")
             span = pool[0]
             readings.append(Reading(doc, span, score, tuple(pool[1:])))
             # Only recheck strong proposals outside the full verifier's prefix.
@@ -287,6 +297,21 @@ def _joint_readings(profile: ExtractiveReaderConfig, question: str,
             if local > 1:
                 readings[i] = replace(readings[i], support=local - 1)
     return readings
+
+
+def _competitive_articles(question: str, documents: list[dict[str, Any]]) -> bool:
+    """Keep tied or uncertain matches. Only prune a clearly weaker second group."""
+    from ....lib.evidence_sentences import evidence_terms
+
+    terms = {term for term in evidence_terms(question) if len(term) >= 2}
+    if len(terms) < 2:
+        return True
+    scores = []
+    for doc in documents[:8]:
+        text = doc["title"] + " " + doc["content"]
+        scores.append(sum(len(term) for term in terms if term in text))
+    best = max(scores[:4], default=0)
+    return best < 4 or 2 * max(scores[4:], default=0) >= best
 
 
 def _article_readings(
@@ -302,7 +327,11 @@ def _article_readings(
     shortlist = rerank(question, initial)
     if shortlist and shortlist[0].support > 1 and shortlist[0].span.score > 5:
         return initial
-    later = _joint_readings(profile, question, documents[4:8])
+    if not _competitive_articles(question, documents):
+        return initial
+    later = _joint_readings(profile, question, documents[4:8], challenger=True)
+    if not later:
+        return initial
     combined = rerank(question, initial + later)
     if not combined:
         return initial

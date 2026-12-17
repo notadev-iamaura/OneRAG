@@ -395,6 +395,46 @@ def test_replacement_amount_needs_review():
     assert not _no_supported_generation("변경 후 금액은?", [reading(text, "5만원", score=-1)])
 
 
+def test_same_day_context_requires_a_link_and_preserves_answer_coordinates():
+    from app.modules.core.generation.korean_joint_reader import _same_day_context
+
+    query = "어린이박람회에 강하늘 대표가 참석한 날짜는?"
+    for tail, expected in (
+        (" 이날 강하늘 대표가 축사를 했다.", True),
+        (" 당일 강하늘 대표가 참석했다.", True),
+        (" 이튿날 강하늘 대표가 참석했다.", False),
+        (" 이날 참석했다는 보도를 강하늘 대표가 반박했다.", False),
+        (" 이날 이수연 연구원이 발표했다.", False),
+        (" 이날 강하늘 대표가 24일에 참석하겠다고 밝혔다.", False),
+    ):
+        first = "행사는 23일에 열렸다."
+        item = reading(first + tail, "23일")
+        original = {**vars(item.span), "quote": first, "quote_end": len(first)}
+        selected = _same_day_context(query, item, original)
+        assert selected["quote"] == (first + tail if expected else first)
+        assert selected["start"] == original["start"] and selected["end"] == original["end"]
+
+
+def test_challenger_must_clear_the_span_threshold_before_verification(monkeypatch):
+    item = reading("서울 행사", "서울", score=8)
+    reader, verifier = Mock(), Mock()
+    reader.propose.return_value = [[item.span]]
+    monkeypatch.setattr(agent, "_load_reader", lambda p: reader)
+    monkeypatch.setattr(agent, "_load_sufficiency", verifier)
+    assert not agent._joint_readings(profile(), "행사 장소는?", [item.document], challenger=True)
+    verifier.assert_not_called()
+
+
+def test_weak_article_pruning_keeps_ties_and_short_queries():
+    q = "우리마을 도서관 전시회 일정은?"
+    strong = {"title": "우리마을", "content": "도서관 전시회 일정"}
+    other = {"title": "산책", "content": "공원"}
+    docs = [strong, other, other, other, other]
+    assert not agent._competitive_articles(q, docs)
+    assert agent._competitive_articles(q, [*docs, strong])
+    assert agent._competitive_articles("공원", docs)
+
+
 def test_multi_passage_support_stays_aligned_in_bounded_batches(monkeypatch):
     values = [
         reading(f"도시 {i}에서 전시회가 열린다.", "전시회", f"S{i}", support=i) for i in range(8)

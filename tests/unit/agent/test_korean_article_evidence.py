@@ -68,7 +68,8 @@ def test_expansion_keeps_a_strong_first_result_and_checks_both_later_margins(
         "전시회는 광주에서 열린다.", "광주", "e", score=candidate[0], support=candidate[1]
     )
 
-    def batch(_, q, docs):
+    def batch(_, q, docs, *, challenger=False):
+        assert challenger == (docs[0]["id"] == "e")
         return [item for item in items if item.document in docs]
 
     helper = Mock(side_effect=batch)

@@ -855,6 +855,22 @@ def _complete_attribution(item: Reading, chosen: Row) -> Row:
     return {**chosen, "quote": quote + tail[0], "quote_end": right + tail.end()}
 
 
+def _same_day_context(question: str, item: Reading, selected: Row) -> Row:
+    """Preserve a follow-up sentence anchoring a date to the requested participant."""
+    if not re.fullmatch(r"\d{1,2}일", selected["answer"]):
+        return selected
+    body = item.document["content"]
+    left, end = selected["quote_start"], selected["quote_end"]
+    follow = re.match(r"[ \t]+(?:이날|같은 날|당일)[^.!?\n]{1,240}(?:[.!?]|$)", body[end:])
+    if not follow or re.search(r"\d+일|전날|이튿날|다음 날|반박|오보|정정|않았", follow[0]):
+        return selected
+    terms = evidence_terms(question) - evidence_terms(selected["quote"]) - _FILLER
+    if not any(len(t) >= 3 and t in follow[0] for t in terms):
+        return selected
+    right = end + follow.end()
+    return {**selected, "quote": body[left:right], "quote_end": right}
+
+
 def _finalize(
     question: str, item: Reading, chosen: Row, *, keep_position: bool = False
 ) -> Row | None:
@@ -864,6 +880,7 @@ def _finalize(
     if not keep_position:
         selected = _best_mention(question, item, selected)
     selected = calendar_context(question, item, selected)
+    selected = _same_day_context(question, item, selected)
     selected = statement_scope(question, item, selected)
     selected = record_evidence(question, item, selected)
     candidate = founding_record(question, item, selected)
