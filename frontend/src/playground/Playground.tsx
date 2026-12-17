@@ -13,13 +13,10 @@ import {
   letter, validCases, emptyCase, download, draftQuestions, initial, localOnly, publicDemo, request, storageKey, serverOrigin,
   type Experiment, type Pipeline, type Question, type Report, type Source,
 } from './experiment';
-import sample from './sample.json';
-import challenges from './counterexamples.json';
+import { catalog, defaultExample, findExample, firstQuestion, type Example } from './examples';
 import './playground.css';
 
 const referencesPrior = (text: string) => /(?:^|[^가-힣])(?:그|해당|위)\s*(?:모델|제품|분기)/.test(text);
-const example = publicDemo ? 'AR-200의 탑재 무게는?' : sample.cases[0]?.question ?? '';
-const demo = { ...initial, documents: sample.documents, cases: [{ question: example }] };
 type Tab = 'compare' | 'benchmark' | 'setup';
 type Run = { input: Experiment; report: Report };
 
@@ -78,13 +75,14 @@ export default function Playground() {
   const [tab, setTab] = useState<Tab>('compare');
   const [editing, setEditing] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [docs, setDocs] = useState<Source[]>(sample.documents);
-  const [cases, setCases] = useState<Question[]>(sample.cases);
-  const [query, setQuery] = useState(example);
+  const [start] = useState(() => findExample(new URLSearchParams(window.location.search).get('example')));
+  const [docs, setDocs] = useState<Source[]>(start.documents);
+  const [cases, setCases] = useState<Question[]>(start.cases);
+  const [query, setQuery] = useState(() => firstQuestion(start, publicDemo));
   const [priorQuestion, setPriorQuestion] = useState('');
   const [linkQuestion, setLinkQuestion] = useState(false);
   const showContext = !!priorQuestion && referencesPrior(query);
-  const builtIn = docs === sample.documents || docs === challenges.documents;
+  const builtIn = catalog.find(item => item.documents === docs);
   const [sessionKey, setSessionKey] = useState('');
   const [profile, setProfile] = useState(initial);
   const [single, setSingle] = useState<Run | null>(null);
@@ -98,7 +96,7 @@ export default function Playground() {
   const batch = tab === 'benchmark';
   const run = batch ? benchmark : tab === 'compare' ? single : null;
   const { pipelines, fixed_context: fixed } = profile;
-  const examples = docs === sample.documents
+  const examples = builtIn === defaultExample
     ? [...cases, {question:'AR-200의 탑재 무게는?'}] : cases;
   const tabs = [
     ['compare', Scale, t('비교', 'Compare')],
@@ -135,9 +133,10 @@ export default function Playground() {
   }, []);
 
   useEffect(() => {
-    void execute(demo, false);
+    const question = firstQuestion(start, publicDemo);
+    void execute({ ...initial, documents: start.documents, cases: [{ question }] }, false);
     return () => active.current?.abort();
-  }, [execute]);
+  }, [execute, start]);
 
   function invalidate(scope: 'one' | 'batch' | 'all') {
     active.current?.abort();
@@ -160,16 +159,20 @@ export default function Playground() {
     try { localStorage.setItem(storageKey, JSON.stringify(profile)); setSaved(true); setProblem(''); }
     catch { setProblem('storage'); }
   }
-  function replace(items: Source[], restore = false) {
+  function replace(items: Source[], restore?: Example) {
     invalidate('all');
     lastBatch.current = null;
     setPrevious(null);
     setLinkQuestion(false);
     setPriorQuestion('');
-    const questions = restore ? (items === challenges.documents ? challenges.cases : sample.cases) : draftQuestions(items);
+    const questions = restore?.cases ?? draftQuestions(items);
+    const url = new URL(window.location.href);
+    if (restore) url.searchParams.set('example', restore.id);
+    else url.searchParams.delete('example');
+    window.history.replaceState(window.history.state, '', url);
     setDocs(items);
     setCases(questions.length ? questions : [emptyCase()]);
-    setQuery(questions[0]?.question ?? '');
+    setQuery(restore ? firstQuestion(restore, publicDemo) : questions[0]?.question ?? '');
     setEditing(false);
   }
   function submit() {
@@ -224,20 +227,22 @@ export default function Playground() {
           issues[problem] ?? t('비교 서버에 연결할 수 없습니다. 서버 주소와 실행 상태를 확인하세요.', 'Check the comparison server address and availability.')}</p>}
         {invalid && <p role="alert" className="pg-error">{t('구성에서 모델 ID와 단가를 확인하세요.', 'Check the reader ID and price under Configure.')}</p>}
         {tab === 'setup' ? <Setup sessionKey={sessionKey} setSessionKey={setSessionKey} profile={profile} update={configure} edit={edit} t={t}/> :
-          editing ? <Documents docs={docs} apply={replace} cancel={() => setEditing(false)} sample={() => replace(sample.documents, true)} t={t}/> :
+          editing ? <Documents docs={docs} apply={replace} cancel={() => setEditing(false)} sample={() => replace(defaultExample.documents, defaultExample)} t={t}/> :
           <>
             <form className="pg-card pg-form" onSubmit={e => { e.preventDefault(); submit(); }}>
               <div className="pg-files pg-flex">
                 <FileText size={20}/>
                 <strong>{builtIn ? t('샘플 문서', 'Sample files') : t('내 문서', 'My files')} {docs.length}{t('개', '')}</strong>
                 {builtIn && <select disabled={pending} className="pg-sample" aria-label={t('예시 선택', 'Choose sample')}
-                  value={docs === sample.documents ? 'quick' : 'challenge'} onChange={e => {
-                    if (cases !== sample.cases && cases !== challenges.cases && !window.confirm(t(
+                  value={builtIn.id} onChange={e => {
+                    if (cases !== builtIn.cases && !window.confirm(t(
                       '예시를 바꾸면 편집한 문항이 사라집니다. 계속할까요?', 'Switching samples replaces edited questions. Continue?'))) return;
-                    replace(e.target.value === 'quick' ? sample.documents : challenges.documents, true);
+                    const item = findExample(e.target.value);
+                    replace(item.documents, item);
                   }}>
-                  <option value="quick">{t('기본 예시 · 8문항', 'Quick start · 8 cases')}</option>
-                  <option value="challenge">{t('조건과 충돌 · 30문항', 'Constraints · 30 cases')}</option>
+                  {catalog.map(item => <option key={item.id} value={item.id}>
+                    {t(item.ko, item.en)} · {item.cases.length}{t('문항', ' cases')}
+                  </option>)}
                 </select>}
                 <button type="button" disabled={pending} onClick={() => { setEditing(true); setExporting(false); }}>{t('문서 변경', 'Change files')}</button>
               </div>

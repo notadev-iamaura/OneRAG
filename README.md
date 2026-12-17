@@ -30,6 +30,10 @@
 
 [공개 데모](https://demo-frontend-production-3c93.up.railway.app/playground)에서 두 검색 결과가 바로 열립니다. **일괄 평가 → 평가 실행**을 누르면 답변과 보류를 문항별로 비교할 수 있습니다. 공개 서버에는 민감한 문서를 올리지 마세요. 비공개 문서는 아래 로컬 실행 방법을 이용하세요.
 
+**사용 사례**　[고객센터](https://demo-frontend-production-3c93.up.railway.app/playground?example=support) · [제품 사양서](https://demo-frontend-production-3c93.up.railway.app/playground?example=specs) · [사내 규정](https://demo-frontend-production-3c93.up.railway.app/playground?example=policy)
+
+각 링크는 가상 업무 문서로 시작합니다. [18문항의 정답과 보류 기준](docs/playground.md#사용-사례)을 확인하거나, [로컬 실행용 ZIP과 이전 안내](docs/release-v2.md)를 참고하세요.
+
 ![동일한 질문에 대한 검색 결과와 인용 구절 비교](assets/playground.jpeg)
 
 Python 3.11 이상과 [uv](https://docs.astral.sh/uv/)가 있으면 터미널에서 평가할 수 있습니다. 웹 화면은 Node.js 20과 npm이 추가로 필요합니다.
