@@ -1,0 +1,42 @@
+{
+  "documents": [
+    {
+      "name": "MX-12_사양서.md",
+      "text": "## 운반 로봇 MX-12\nMX-12 최대 적재 중량: 35 kg\nMX-12 충전 시간: 50분\nMX-12 최고 속도: 1.8 m/s\nMX-12 점검 주기: 90일"
+    },
+    {
+      "name": "MX-120_사양서.md",
+      "text": "## 운반 로봇 MX-120\nMX-120 최대 적재 중량: 120 kg\nMX-120 충전 시간: 80분\nMX-120 최고 속도: 2.5 m/s\nMX-120 점검 주기: 60일"
+    }
+  ],
+  "cases": [
+    {
+      "question": "MX-12의 탑재 무게는?",
+      "expected": "35 kg",
+      "source": "MX-12_사양서.md"
+    },
+    {
+      "question": "MX-120의 최대 적재 중량은?",
+      "expected": "120 kg",
+      "source": "MX-120_사양서.md"
+    },
+    {
+      "question": "MX-12 정기 검사 간격은?",
+      "expected": "90일",
+      "source": "MX-12_사양서.md"
+    },
+    {
+      "question": "MX-120 충전시간은?",
+      "expected": "80분",
+      "source": "MX-120_사양서.md"
+    },
+    {
+      "question": "MX-12 배터리 교체 비용은?",
+      "abstain": true
+    },
+    {
+      "question": "MX-123 최대 적재 중량은?",
+      "abstain": true
+    }
+  ]
+}

@@ -193,3 +193,15 @@
   .pg-case .pg-diagnostics > .pg-flex { float: none; max-width: 100% }
   .pg-stats dd { max-width: 100px }
 }
+
+.pg-public {
+  display: flex;
+  gap: 6px 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 0 5px;
+  font-size: 14px;
+  color: var(--quiet);
+}
+.pg-public a { color: var(--indigo); font-weight: 650; text-decoration: underline }

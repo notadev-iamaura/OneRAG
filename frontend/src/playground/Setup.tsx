@@ -29,8 +29,8 @@ function ProviderSettings({ t, sessionKey, setSessionKey }: SessionProps & { t: 
     setInfo(null);
     try { setInfo(await request<Settings>('settings', undefined, undefined, sessionKey)); } catch { setError(true); }
   }
-  if (localOnly) return <p>{t('로컬 모드에서는 문서에서 답을 바로 추출합니다. 모델 비교는 전체 서버에서 사용할 수 있습니다.',
-    'Local mode extracts text directly. Use the full server for language models.')}</p>;
+  if (localOnly) return <p>{t('입력한 문서에서만 답을 찾습니다. 모델 비교는 전체 서버에서 사용할 수 있습니다.',
+    'This mode only searches the supplied text. Use the full server for language models.')}</p>;
   return <>
     <p>{t('기본값 extract는 외부 모델을 호출하지 않습니다. 모델 비교에는 운영 설정의 관리자 키와 서버에 연결된 모델이 필요합니다.',
       'The extract reader uses no external model. For model comparisons, configure an operator key and provider on the server.')}</p>

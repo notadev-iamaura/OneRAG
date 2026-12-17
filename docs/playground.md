@@ -10,6 +10,26 @@
 4. **구성**에서 두세 개의 검색 조건을 정합니다. **검색 과정**은 재정렬 전후 순위, 점수, 일치율, 원문 위치를 표시합니다. **일괄 평가**에서는 문항별 기대 답변과 지정한 출처를 검사합니다. 새 실패는 같은 문서와 문항을 직전 평가와 비교하거나 현재 구성 A와 비교한 결과입니다.
 5. **구성 저장**은 브라우저에 검색 조건과 모델 ID, 단가만 저장합니다. 문서나 관리자 키는 포함하지 않습니다. 저장한 구성은 직접 불러옵니다. **내보내기**에서 결과표, 재실행용 전체 입력, 특정 구성의 API 요청 본문을 각각 받을 수 있습니다. 원문과 검색 구절이 포함될 수 있으니 공유 전에 검토하세요.
 
+### 사용 사례
+
+[고객센터](https://demo-frontend-production-3c93.up.railway.app/playground?example=support) · [제품 사양서](https://demo-frontend-production-3c93.up.railway.app/playground?example=specs) · [사내 규정](https://demo-frontend-production-3c93.up.railway.app/playground?example=policy)
+
+각 링크를 열면 대표 질문 한 건을 자동 비교합니다. **일괄 평가 → 평가 실행**으로 해당 사례의 여섯 문항을 확인할 수 있습니다. 화면에서 예시를 바꾸면 이전 결과가 지워집니다. 원하는 질문을 확인한 뒤 비교를 실행하세요.
+
+| 업무와 원본 | 첫 질문에서 확인할 점 | 보류해야 할 경우 | 키워드 / 한국어 |
+|---|---|---|---|
+| [고객센터](../frontend/src/playground/support.json) | 토요일 운영시간은 10:00~13:00입니다. 평일과 구분합니다. | 일요일 운영 시간과 교환 소요 기간은 안내에 없습니다. | 5/6 · 6/6 |
+| [제품 사양서](../frontend/src/playground/specs.json) | MX-12의 탑재 무게는 35 kg입니다. MX-120의 120 kg과 구분합니다. | 배터리 교체 비용과 미등록 모델의 중량은 알 수 없습니다. | 3/6 · 6/6 |
+| [사내 규정](../frontend/src/playground/policy.json) | 정산 증빙에 대해 교육 규정과 정산 안내가 서로 달라 답을 보류합니다. | 상충하는 증빙과 아직 공지하지 않은 2027년 한도입니다. | 6/6 · 6/6 |
+
+각 사례는 정답과 출처가 있는 네 문항, 보류할 두 문항으로 구성됩니다. 가상 문서로 동작을 보여주는 예시입니다. 고객사 도입 실적이나 독립 성능 지표로 사용하지 않습니다.
+
+```sh
+make eval EVAL_ARGS="--dataset frontend/src/playground/support.json"
+make eval EVAL_ARGS="--dataset frontend/src/playground/specs.json"
+make eval EVAL_ARGS="--dataset frontend/src/playground/policy.json"
+```
+
 ### 확인하기 어려운 문항을 찾는 법
 
 - **예시 선택**에서 **조건과 충돌 · 30문항**을 골라 **일괄 평가**를 실행합니다. **실패**는 한 구성이라도 틀린 질문을, **결과 차이**는 답·상태·인용 파일이 달라진 질문을 보여줍니다. **새 실패**는 같은 자료와 문항으로 직전 실행에서 통과했던 구성이 실패한 경우입니다. 필터와 질문 검색을 함께 써도 원래 번호를 유지합니다.
@@ -49,6 +69,12 @@ Run `make eval` to check six answerable questions and two abstentions. Run `make
 | Private | Keyword | 5 | 250 | 75% | Off |
 
 Applying a preset resets its reader to `extract`. All profiles, including Private, send documents to the chosen OneRAG server. Use the standalone server for a loopback-only session. This text playground uses line-based passage splitting and weighted term matching. It does not read your production index, persist a new collection or modify deployment settings.
+
+### Use cases
+
+[Customer support](https://demo-frontend-production-3c93.up.railway.app/playground?example=support) · [Product specifications](https://demo-frontend-production-3c93.up.railway.app/playground?example=specs) · [Internal policies](https://demo-frontend-production-3c93.up.railway.app/playground?example=policy)
+
+Each link loads fictional Korean documents and runs one question. Select **Benchmark** and **Evaluate** to check four grounded answers and two abstentions. The support case distinguishes Saturday from weekday hours. The specifications case separates MX-12 (35 kg) from MX-120 (120 kg). Two expense policies disagree about required receipts, so the reader should abstain. These examples demonstrate the interface and are excluded from independent evaluation.
 
 ### Review difficult cases
 

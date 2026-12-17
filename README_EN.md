@@ -18,9 +18,21 @@
   <a href="README.md">한국어</a> | <strong>English</strong>
 </p>
 
+<p align="center">
+  <a href="https://demo-frontend-production-3c93.up.railway.app/playground"><strong>Try the Playground</strong></a> ·
+  <a href="https://github.com/notadev-iamaura/OneRAG/releases/tag/v2.0.0">Download v2.0.0</a> ·
+  <a href="docs/playground.md#usage">Guide</a>
+</p>
+
 ## Compare answers on your documents
 
 Ask **“AR-200의 탑재 무게는?”** (What payload can the AR-200 carry?). The sample file calls it “적재 중량”. Keyword search abstains. Korean term expansion finds **50 kg** and highlights the span in the file.
+
+[Open the demo](https://demo-frontend-production-3c93.up.railway.app/playground) to see the two search results immediately. Select **Benchmark** and run it to inspect each answer and abstention. The hosted demo processes submissions on a public server. Run locally for private documents.
+
+**Try a use case**　[Customer support](https://demo-frontend-production-3c93.up.railway.app/playground?example=support) · [Product specifications](https://demo-frontend-production-3c93.up.railway.app/playground?example=specs) · [Internal policies](https://demo-frontend-production-3c93.up.railway.app/playground?example=policy)
+
+These Korean examples use fictional business documents. See [expected results](docs/playground.md#use-cases) or [run the prebuilt ZIP locally](docs/release-v2.md#english).
 
 ![Side-by-side abstention and highlighted citation](assets/playground.jpeg)
 
@@ -237,7 +249,7 @@ Query → Router → Expansion → Retriever → Cache → Reranker → Generato
 
 ## Frontend UI
 
-A full-featured React web UI is included. **[Try the live demo](https://demo-frontend-production-3c93.up.railway.app)** or run it locally alongside the backend.
+A full-featured React web UI is included. **[Try the live demo](https://demo-frontend-production-3c93.up.railway.app/playground)** or run it locally alongside the backend.
 
 <p align="center">
   <img src="assets/screenshot-chat-dark.png" alt="OneRAG Chat - Dark Mode" width="49%"/>

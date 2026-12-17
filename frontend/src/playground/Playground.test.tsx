@@ -30,6 +30,7 @@ const start = async () => {
 };
 
 afterEach(() => {
+  window.history.replaceState(null, '', '/playground');
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -124,6 +125,35 @@ describe('Playground', () => {
     expect(savedProfile()).toBeNull();
     storage.mockReturnValue('malformed');
     expect(savedProfile()).toBeNull();
+  });
+
+  it.each([
+    ['support', '토요일 고객센터 운영시간은?', 2],
+    ['specs', 'MX-12의 탑재 무게는?', 2],
+    ['policy', '2026년 교육비 정산 증빙은?', 3],
+  ] as const)('opens %s without passing answer labels to the interactive query', async (id, question, count) => {
+    window.history.replaceState(null, '', '/playground?example=' + id);
+    const mock = await start();
+    expect(screen.getByLabelText('예시 선택')).toHaveValue(id);
+    expect(screen.getByLabelText('질문')).toHaveValue(question);
+    const first = JSON.parse(mock.mock.calls[0]?.[1].body);
+    expect(first.cases).toEqual([{question}]);
+    expect(first.documents).toHaveLength(count);
+    fireEvent.click(button('일괄 평가'));
+    fireEvent.click(button('평가 실행'));
+    await screen.findByText('문항별 결과');
+    const batch = JSON.parse(mock.mock.calls[1]?.[1].body);
+    expect(batch.cases).toHaveLength(6);
+    expect(batch.cases.filter((c: {abstain?: boolean}) => c.abstain)).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText('예시 선택'), {target:{value:'challenge'}});
+    expect(window.location.search).toBe('?example=challenge');
+    expect(screen.queryByText('문항별 결과')).toBeNull();
+  });
+
+  it('ignores unrecognized example IDs', async () => {
+    window.history.replaceState(null, '', '/playground?example=constructor');
+    await start();
+    expect(screen.getByLabelText('예시 선택')).toHaveValue('quick');
   });
 
   it('loads the counterexamples without sending documents until the operator runs a query', async () => {

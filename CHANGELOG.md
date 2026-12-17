@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-17
+
+### Build. Compare. Verify.
+
+- [공개 Playground](https://demo-frontend-production-3c93.up.railway.app/playground)에서 같은 문서와 질문으로 검색 결과, 실제 인용 구절, 답변 보류를 비교할 수 있습니다. 관리자 키 없이 입력한 문서만 검색합니다.
+- 고객센터, 제품 사양서, 사내 규정의 [실행 가능한 세 가지 예시](docs/playground.md#사용-사례)와 로컬 실행용 ZIP을 제공합니다.
+- [채팅 116문항 평가](docs/release-readiness/rag-chat-results.md)와 [기존 16회차 재현](docs/release-readiness/rag-chat-replay.md)을 공개했습니다. 기존 기본 독해기를 유지합니다.
+- 긴 한국어 문서와 인용 위치, 상충하는 근거, 복수 출처, 후속 질문 처리를 개선했습니다. Weaviate 이전에는 [볼륨 이전 절차](docs/weaviate-upgrade.md)를 확인하세요.
+- 설치용 휠에 서버 실행 파일과 YAML 설정을 포함합니다. [설치 및 이전 안내](docs/release-v2.md)를 참고하세요.
+
 ### Breaking changes
 - `RERANK_MODE=legacy|jev`로 리랭킹 모드를 선택합니다(미지정 시 legacy).
   새 모드 없이 옛 `approach=decision` + shadow/off/미지정 설정을 사용하면
@@ -311,7 +321,8 @@
 - Privacy 감사 로그 PII 노출 수정 (SHA-256 해시 저장, GDPR 준수)
 - Agent 모듈 타임아웃 구현 (무한 대기 방지, 기본 300초)
 
-[Unreleased]: https://github.com/notadev-iamaura/OneRAG/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/notadev-iamaura/OneRAG/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/notadev-iamaura/OneRAG/compare/v1.2.1...v2.0.0
 [1.2.1]: https://github.com/notadev-iamaura/OneRAG/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/notadev-iamaura/OneRAG/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/notadev-iamaura/OneRAG/compare/v1.0.9...v1.1.0

@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api.playground import PlaygroundRoute, offline
+from app.api.playground_offline import PlaygroundRoute, offline
 
 ROOT = Path(__file__).resolve().parents[1]
 
