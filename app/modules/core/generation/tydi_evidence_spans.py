@@ -11,7 +11,7 @@ class KoreanEvidenceProposer(EnglishSpanProposer):
 
     def __init__(self, model_path: str | Path, device: str = "cpu"):
         KoreanSpanReader.__init__(self, model_path, device=device)
-        if self.model.config.type_vocab_size == 1:
+        if device == "mlx" or self.model.config.type_vocab_size == 1:
             # Paired overflow encodings can emit segment ID 1 even when the checkpoint
             # owns only row 0. RoBERTa supplies all-zero type IDs by default. The fast
             # tokenizer's sequence_ids still distinguish the question from the passage.

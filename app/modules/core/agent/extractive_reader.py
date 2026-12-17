@@ -30,6 +30,7 @@ class ExtractiveReaderConfig:
     evidence_policy: str = "original"
     expand_articles: bool = False
     mps_half: bool = False
+    mlx_encoder: bool = False
 
     def __post_init__(self) -> None:
         if self.implementation not in {"generative", "en_generative", "ko_encoder", "ko_multi_passage", "en_encoder", "en_multi_passage"}:
@@ -40,6 +41,8 @@ class ExtractiveReaderConfig:
         if type(self.mps_half) is not bool or (self.mps_half and (
                 self.device != "mps" or self.evidence_policy != "joint_korean_span")):
             raise ValueError("Half precision is only available for joint Korean evidence on MPS")
+        if self.device == "mlx" or type(self.mlx_encoder) is not bool or (self.mlx_encoder and not self.mps_half):
+            raise ValueError("MLX requires joint Korean FP16 inference on MPS")
         if type(self.expand_articles) is not bool or (self.expand_articles and (
                 self.evidence_policy != "joint_korean_span" or self.top_k != 8)):
             raise ValueError("Article expansion requires joint Korean evidence and top_k=8")
@@ -96,8 +99,8 @@ class ExtractiveReaderConfig:
 def _load_reader(profile: ExtractiveReaderConfig) -> Any:
     if profile.evidence_policy == "joint_korean_span":
         from ..generation.tydi_evidence_spans import KoreanEvidenceProposer
-        proposer = KoreanEvidenceProposer(profile.boundary_model_dir, profile.device)
-        if profile.mps_half:
+        proposer = KoreanEvidenceProposer(profile.boundary_model_dir, "mlx" if profile.mlx_encoder else profile.device)
+        if profile.mps_half and not profile.mlx_encoder:
             proposer.model.half()
         return proposer
     if profile.implementation == "ko_multi_passage":
@@ -125,7 +128,7 @@ _inference_lock = Lock()
 def _load_sufficiency(path: str, device: str, mps_half: bool = False) -> Any:
     from ..generation.passage_sufficiency import PassageSufficiency
     verifier = PassageSufficiency(Path(path), device)
-    if mps_half:
+    if mps_half and device != "mlx":
         verifier.model.half()
     return verifier
 
@@ -280,7 +283,8 @@ def _joint_readings(profile: ExtractiveReaderConfig, question: str,
                 for doc, pool in zip(documents, groups, strict=True)
             ):
                 return []
-        verifier = _load_sufficiency(profile.sufficiency_model_dir, profile.device, profile.mps_half)
+        device = "mlx" if profile.mlx_encoder else profile.device
+        verifier = _load_sufficiency(profile.sufficiency_model_dir, device, profile.mps_half)
         scores = _support_scores(verifier, question, documents)
         readings = []
         late = []

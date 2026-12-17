@@ -104,6 +104,7 @@ def code_hash() -> str:
         "korean_record_evidence",
         "korean_joint_reader",
         "korean_literal_choice",
+        "korean_mlx_encoder",
         "tydi_evidence_spans",
         "english_span_proposals",
         "english_span_reader",
@@ -143,6 +144,8 @@ async def run(args: argparse.Namespace) -> Row:
     base, candidate = profiles(
         args.dataset, args.reader_dir, args.verifier_dir, args.device, expand_articles=True, mps_half=args.mps_half
     )
+    if getattr(args, "mlx_encoder", False):
+        candidate["mlx_encoder"] = True
     models = {"reader": model_files(args.reader_dir), "verifier": model_files(args.verifier_dir)}
     retriever: Any
     if args.dataset == "tydi":
@@ -192,6 +195,7 @@ async def run(args: argparse.Namespace) -> Row:
         "dataset": args.dataset,
         "round": args.round,
         "device": args.device,
+        "candidate_encoder_backend": "mlx" if candidate.get("mlx_encoder") else "torch",
         "candidate_encoder_precision": "float16" if candidate["mps_half"] else "float32",
         "annotation": "single" if args.dataset == "tydi" else "official",
         "policies": [BASELINE, CANDIDATE],
@@ -225,6 +229,7 @@ def main() -> int:
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--embedding-dir", type=Path)
     parser.add_argument("--device", choices=("mps", "cpu", "cuda"), default="cpu")
+    parser.add_argument("--mlx-encoder", action="store_true", help="Run both experimental RoBERTa encoders on MLX")
     parser.add_argument("--mps-half", action="store_true", help="Use FP16 only for the joint reader's MPS encoders")
     parser.add_argument("--details", type=Path, help="New private directory for per-case receipts")
     parser.add_argument("--port", type=int, required=True)
@@ -232,6 +237,8 @@ def main() -> int:
     parser.add_argument("--gguf-sha256", required=True)
     parser.set_defaults(backend="gguf")
     args = parser.parse_args()
+    if args.mlx_encoder and not args.mps_half:
+        parser.error("--mlx-encoder requires --mps-half and --device mps")
     if args.mps_half and args.device != "mps":
         parser.error("--mps-half requires --device mps")
     if args.round == "round-4" and args.dataset != "tydi":

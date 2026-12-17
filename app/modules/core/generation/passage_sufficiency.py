@@ -11,7 +11,12 @@ class PassageSufficiency:
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
         self.tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True)
-        self.device = torch.device(device)
+        self.device = torch.device("cpu" if device == "mlx" else device)
+        if device == "mlx":
+            from .korean_mlx_encoder import LocalEncoder
+
+            self.model: Any = LocalEncoder(path, qa=False)
+            return
         self.model = AutoModelForSequenceClassification.from_pretrained(
             path, local_files_only=True, use_safetensors=True
         ).to(self.device).eval()
