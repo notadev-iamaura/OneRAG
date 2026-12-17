@@ -1,0 +1,53 @@
+{
+  "independent": false,
+  "klue": {
+    "abstained": 38,
+    "answerable": 40,
+    "errors": 1,
+    "grounded": 33,
+    "identical_responses": true,
+    "median_ms": 4064.935,
+    "median_within_5s": true,
+    "n": 80,
+    "p95_ms": 21642.31,
+    "quality_preserved": true,
+    "responses_sha256": "f802837cc4be9ad446ab85abb31f446e0a843929f22720059e300b3af4ddc743",
+    "unanswerable": 40,
+    "within_5s": 42
+  },
+  "passed": true,
+  "pooled": {
+    "median_ms": 4020.445,
+    "median_within_5s": true,
+    "n": 120,
+    "p95_ms": 22153.04,
+    "within_5s": 63,
+    "median_error_as_infinite_ms": 4064.935
+  },
+  "release_eligible": false,
+  "tydi": {
+    "abstained": 20,
+    "answerable": 20,
+    "errors": 0,
+    "grounded": 16,
+    "identical_responses": true,
+    "median_ms": 3908.115,
+    "median_within_5s": true,
+    "n": 40,
+    "p95_ms": 23100.6,
+    "quality_preserved": true,
+    "responses_sha256": "92377993487e457828832df469b6b77fd2e203df8c35c9a1aa179a81e5ef3c87",
+    "unanswerable": 20,
+    "within_5s": 21
+  },
+  "code_sha256": "6e9e02d94838d0571e9205ac4b45694f32b51bc056946e080eca20fb5806a543",
+  "scope": "Experimental joint Korean reader, fixed round 16 replay",
+  "acceleration": "MLX 0.31.2, Apple M4 24 GB, RoBERTa FP16",
+  "generation": {
+    "model": "Gemma 4 12B IT Q4_K_M",
+    "gguf_sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+    "calls": 56,
+    "cache_prompt": false
+  },
+  "ranking_and_inputs_verified": true
+}

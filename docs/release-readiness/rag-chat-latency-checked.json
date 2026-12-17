@@ -1,0 +1,82 @@
+{
+  "code_sha256": "65a6ccc15a99b4dbe4bcc2e3be1dc6204b8f3bf4c642c64dbda317b7eace3544",
+  "independent": false,
+  "klue": {
+    "after": {
+      "abstained": 33,
+      "answerable": 40,
+      "errors": 1,
+      "grounded": 21,
+      "median_ms": 763.93,
+      "median_within_5s": true,
+      "n": 80,
+      "p95_ms": 1231.63,
+      "unanswerable": 40,
+      "within_5s": 80
+    },
+    "before": {
+      "abstained": 33,
+      "answerable": 40,
+      "errors": 1,
+      "grounded": 21,
+      "median_ms": 1104.19,
+      "median_within_5s": true,
+      "n": 80,
+      "p95_ms": 1713.56,
+      "unanswerable": 40,
+      "within_5s": 80
+    },
+    "faster": 78,
+    "gains": 0,
+    "regressions": 0
+  },
+  "pooled": {
+    "after": {
+      "median_ms": 749.37,
+      "median_within_5s": true,
+      "n": 120,
+      "p95_ms": 1303.87,
+      "within_5s": 120
+    },
+    "before": {
+      "median_ms": 1142.835,
+      "median_within_5s": true,
+      "n": 120,
+      "p95_ms": 2165.29,
+      "within_5s": 120
+    }
+  },
+  "release_eligible": false,
+  "tydi": {
+    "after": {
+      "abstained": 17,
+      "answerable": 20,
+      "errors": 0,
+      "grounded": 9,
+      "median_ms": 704.35,
+      "median_within_5s": true,
+      "n": 40,
+      "p95_ms": 1349.47,
+      "unanswerable": 20,
+      "within_5s": 40
+    },
+    "before": {
+      "abstained": 17,
+      "answerable": 20,
+      "errors": 0,
+      "grounded": 9,
+      "median_ms": 1253.58,
+      "median_within_5s": true,
+      "n": 40,
+      "p95_ms": 2809.16,
+      "unanswerable": 20,
+      "within_5s": 40
+    },
+    "faster": 40,
+    "gains": 0,
+    "regressions": 0
+  },
+  "scope": "checked_korean_span on main, in-process /chat, alternating MPS and MLX",
+  "procedure": "Single warm verifier per backend. No generative model. KLUE top 1 with exact mentions and TyDi top 3.",
+  "differences_excluding_latency": 0
+}

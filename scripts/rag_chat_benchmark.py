@@ -216,6 +216,7 @@ def code_hash() -> str:
         "app/modules/core/generation/korean_evidence_selection.py",
         "app/modules/core/generation/korean_evidence_safety.py",
         "app/modules/core/generation/korean_corroborated_evidence.py",
+        "app/modules/core/generation/korean_mlx_encoder.py",
         "app/modules/core/generation/passage_sufficiency.py",
     )
     digests = {key: file_sha256(root / key) for key in files}
@@ -237,7 +238,20 @@ def passes(report: Row) -> bool:
     return bool(new["statuses"].get("error", 0) <= old["statuses"].get("error", 0))
 
 
+def encoder_device(device: str, mlx_encoder: bool) -> str:
+    """The retrieval backend stays fixed when comparing reader implementations."""
+    if not mlx_encoder:
+        return device
+    if device != "mps":
+        raise ValueError("--mlx-encoder requires --device mps")
+    from app.modules.core.generation.korean_mlx_encoder import require_metal
+
+    require_metal()
+    return "mlx"
+
+
 async def run(args: argparse.Namespace) -> Row:
+    backend = encoder_device(args.device, args.mlx_encoder)
     revision = code_hash()
     panel, lock_sha = benchmark_panel(
         args.dataset, args.source, round_name=args.round, wiki_source=args.wiki_source
@@ -258,7 +272,7 @@ async def run(args: argparse.Namespace) -> Row:
         top_k = 1
     reader = {
         "implementation": "ko_encoder",
-        "device": args.device,
+        "device": backend,
         "top_k": top_k,
         "model_dir": str(args.reader_dir.resolve()),
         "sufficiency_model_dir": str(args.verifier_dir.resolve()),
@@ -283,6 +297,7 @@ async def run(args: argparse.Namespace) -> Row:
             report[key]["statuses"].get("error", 0) for key in ("baseline", "candidate")
         ),
         "device": args.device,
+        "encoder_backend": backend,
         "top_k": top_k,
         "policies": list(POLICIES),
         "weights": models,
@@ -302,11 +317,14 @@ def main() -> int:
     for key in ("source", "reader-dir", "verifier-dir", "output"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--embedding-dir", type=Path)
+    parser.add_argument("--mlx-encoder", action="store_true", help="Experimental Apple GPU FP16 reader and verifier")
     parser.add_argument("--device", default="cpu", choices=("cpu", "mps", "cuda"))
     parser.add_argument(
         "--details", type=Path, help="Optional private directory for answers and excerpts"
     )
     args = parser.parse_args()
+    if args.mlx_encoder and args.device != "mps":
+        parser.error("--mlx-encoder requires --device mps")
     mixed = args.dataset == "klue" and args.round in ("round-4", *INDEXED_ROUNDS)
     if mixed != (args.wiki_source is not None):
         parser.error("Provide --wiki-source exactly for KLUE rounds 4–16")
