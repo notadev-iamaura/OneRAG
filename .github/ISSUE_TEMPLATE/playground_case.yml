@@ -1,0 +1,51 @@
+name: Playground counterexample · 반례 제보
+description: Help reproduce a missing citation, wrong answer, or incorrect abstention with fictional data.
+title: "[Playground] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Use only fictional inputs. Never paste an exported report, private URL,
+        real document, customer message, API key, or log. Report security issues privately via SECURITY.md.
+        공개 제보입니다. 가상 예시만 사용하고 실제 문서, 보고서 링크, 개인정보, 키, 로그를 올리지 마세요.
+  - type: dropdown
+    id: failure
+    attributes:
+      label: Result to reproduce · 재현할 결과
+      options:
+        - Wrong answer or source · 답변 또는 출처 오류
+        - Answered without enough evidence · 근거 부족 시 잘못된 답변
+        - Abstained despite sufficient evidence · 근거가 있는데 보류
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Fictional document and one question · 가상 문서와 질문 한 개
+      placeholder: |
+        Filename | test.md
+        Text | MX-3 보증 기간은 12개월입니다.
+        Question | MX-30의 보증 기간은?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected answer and exact quote, or reason to abstain · 기대 근거 또는 보류 이유
+      placeholder: MX-3과 MX-30은 다른 모델이므로 보류합니다.
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Actual result and settings · 실제 결과와 설정
+      description: Include the version or commit, language, retrieval settings and whether it ran locally.
+    validations:
+      required: true
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Public example · 공개 확인
+      options:
+        - label: I can share these fictional inputs for a public regression test. 가상 예시를 공개 테스트에 써도 됩니다.
+          required: true

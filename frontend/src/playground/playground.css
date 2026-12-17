@@ -206,6 +206,24 @@
 }
 .pg-public a { color: var(--indigo); font-weight: 650; text-decoration: underline }
 
+.pg-community {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 22px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--stroke);
+  padding-top: 14px;
+  font-size: 14px;
+}
+.pg-community span { display: inline-flex; align-items: center; gap: 6px; color: var(--quiet) }
+.pg-community a { padding: 9px 0; text-decoration: underline; white-space: nowrap }
+.pg-community a:focus-visible { outline: 2px solid var(--indigo); outline-offset: 3px }
+@container (max-width: 600px) {
+  .pg-community { gap: 0 14px; font-size: 13px }
+  .pg-community span { flex-basis: 100%; justify-content: center }
+}
+
 .pg-page a { color: var(--indigo); text-underline-offset: 3px }
 .pg-origin { color: var(--indigo); font-size: 14px; font-weight: 600; margin-top: 5px }
 .pg-context summary { font-size: 14px; color: var(--indigo); text-decoration: underline; text-underline-offset: 3px }

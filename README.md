@@ -59,6 +59,8 @@ make playground
 
 [설정과 평가 방법](docs/playground.md) · [샘플 데이터](frontend/src/playground/sample.json) · [채팅 API 독립 평가 116문항](docs/release-readiness/rag-chat-results.md) · [이전 공개 평가](docs/release-readiness/rag-quality-results.md) · [기여 방법](CONTRIBUTING.md)
 
+[같은 모델로 검색기 3종 비교](docs/framework-benchmark.md) · [반례 제보와 도입 사례 공유](docs/community.md)
+
 ### 아키텍처 한눈에 보기
 
 <p align="center">

@@ -2,6 +2,8 @@
 
 [한국어](#사용-방법) · [English](#usage) · [Sample](../frontend/src/playground/sample.json) · [Public dataset results](release-readiness/rag-quality-results.md)
 
+[동일 모델로 검색기 3종 비교](framework-benchmark.md) · [반례 제보와 도입 사례](community.md)
+
 ## 페이지와 셀 확인
 
 **문서 변경 → 파일 선택**에서 미리 보고 적용합니다. 비교를 실행하면 추출한 내용과 위치가 서버로 전송됩니다. 파일 자체는 브라우저에서 처리합니다. 공개 서버에는 공개 자료만 사용하세요.
@@ -76,6 +78,8 @@ make eval EVAL_ARGS="--dataset frontend/src/playground/policy.json"
 - P95는 문항별 검색과 답변 처리 시간의 95백분위입니다. 파일 전송과 최초 색인 시간은 제외합니다. 비용은 보고된 토큰 수와 사용자가 입력한 100만 토큰당 평균 단가로 추정합니다. 누락된 값은 `—`로 표시합니다.
 
 ## Usage
+
+[Compare retrievers](framework-benchmark.md#english) · [Community guide](community.md#english)
 
 **Change files** supports text PDFs up to 100 pages, CSV and Markdown tables and XLSX. Files are parsed in the browser. Running a comparison sends extracted text and locations to the server. Limit PDFs and workbooks to 5 MiB each. Use the first row for headers. The browser skips hidden sheets, rows, columns and formulas, and reads raw cell values without display formatting. Scans and password-protected files are unsupported. Editing text detaches its locations. Citations refer to the extracted text, with original page numbers or sheet and cell addresses when available.
 

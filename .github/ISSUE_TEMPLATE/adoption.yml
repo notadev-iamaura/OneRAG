@@ -1,0 +1,48 @@
+name: Share a use case · 도입 사례 공유
+description: Describe one real OneRAG workflow, the evidence you checked and its limits.
+title: "[Use case] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is a public issue. Use a generic description unless you are authorized to identify your organization.
+        Omit names, internal URLs, private files, tickets, logs, screenshots and credentials. No endorsements or logos.
+        공개할 권한이 있는 내용만 적어 주세요. 내부 문서, 고객 정보, 화면 캡처와 연락처는 제외하세요.
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Current use · 도입 단계
+      options:
+        - Evaluation only · 검토 중
+        - Pilot with actual users · 실제 사용자 시범 운영
+        - Production · 운영 중
+        - No longer in use · 사용 중단
+    validations:
+      required: true
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Workflow and version · 사용 업무와 버전
+      description: Explain who used OneRAG, for what task, and how it was configured. Use roles only.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence and limitations · 확인 방법과 한계
+      description: Describe verification with a fictional example or a public reference. Give a period and denominator for metrics.
+    validations:
+      required: true
+  - type: textarea
+    id: excerpt
+    attributes:
+      label: Wording you approve for an optional listing · 사례집에 공개해도 되는 한 문장
+      description: Leave blank to keep this public issue out of the case list.
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Permission · 공개 범위
+      options:
+        - label: I am authorized to publish this issue. 공개 제보 권한이 있습니다.
+          required: true
+        - label: OneRAG may list the approved wording with a link to this issue. 위 한 문장과 이 이슈 링크의 사례집 공개에 동의합니다.

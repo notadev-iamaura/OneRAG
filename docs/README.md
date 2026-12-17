@@ -7,6 +7,7 @@
 ## 🗺️ 문서 인덱스 (Table of Contents)
 
 ### 🚀 시작하기 (Get Started)
+- [검색기 비교와 재현 방법](framework-benchmark.md) · [반례 제보 및 도입 사례](community.md)
 - **[현재 프로젝트 상태 (STATUS.md)](STATUS.md)**: 최신 CI, 런타임 readiness, quickstart 안전 정책.
 - **[설치 및 환경 설정 (SETUP.md)](SETUP.md)**: 시스템 로컬 구축 및 필수 환경 변수 안내.
 - **[데이터 적재 가이드 (INGESTION.md)](INGESTION.md)**: Notion API를 통한 지식 베이스 구축 방법.
