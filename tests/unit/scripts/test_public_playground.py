@@ -35,6 +35,18 @@ def test_public_entrypoint_and_legacy_chat(demo: TestClient) -> None:
     assert demo.post("/api/playground/models", json={}).status_code in (404, 405)
 
 
+def test_former_pwa_can_update_without_cache_deletion_or_forced_navigation(demo: TestClient) -> None:
+    worker = demo.get("/sw.js")
+    assert worker.status_code == 200
+    assert worker.headers["content-type"].startswith("text/javascript")
+    assert worker.headers["cache-control"] == "no-store"
+    assert "skipWaiting()" in worker.text and "clients.claim()" in worker.text
+    assert "registration.unregister()" in worker.text
+    assert "fetch" not in worker.text
+    assert "caches.delete" not in worker.text and "navigate(" not in worker.text
+    assert "registerSW.js" not in demo.get("/playground").text
+
+
 def test_public_api_accepts_only_bounded_extract_requests(demo: TestClient) -> None:
     url = "/api/playground/compare"
     data = json.loads(Path("frontend/src/playground/sample.json").read_bytes())
