@@ -208,6 +208,10 @@
 
 .pg-page a { color: var(--indigo); text-underline-offset: 3px }
 .pg-origin { color: var(--indigo); font-size: 14px; font-weight: 600; margin-top: 5px }
+.pg-context summary { font-size: 14px; color: var(--indigo); text-decoration: underline; text-underline-offset: 3px }
+.pg-context-body { max-height: 240px; overflow: auto; background: var(--canvas); padding: 8px 14px; margin-top: 8px; border-radius: 8px }
+.pg-context-body p { white-space: pre-wrap; padding-block: 4px }
+.pg-context-body b { color: var(--quiet); margin-right: 8px }
 .pg-outcomes { width: 100%; margin-top: 14px; text-align: center; font-variant-numeric: tabular-nums }
 .pg-outcomes :is(th,td) { padding: 7px; border-bottom: 1px solid var(--stroke) }
 .pg-outcomes th { background: var(--canvas); text-align: center }

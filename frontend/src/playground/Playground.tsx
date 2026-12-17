@@ -283,7 +283,7 @@ function Workspace() {
               {batch && !validCases(cases, docs) && <p>{t('문항을 열어 질문과 정답을 완성하세요.', 'Complete each question and answer above.')}</p>}
               {!builtIn && <p>{t('문서 수신 서버', 'Documents sent to')} · {serverOrigin()}</p>}
             </form>
-            {batch ? benchmark && <Benchmark report={benchmark.report} previous={previous} cases={benchmark.input.cases} t={t}/> :
+            {batch ? benchmark && <Benchmark report={benchmark.report} previous={previous} cases={benchmark.input.cases} documents={benchmark.input.documents} t={t}/> :
               <div className="pg-columns" aria-live="polite">
                 {pipelines.map((p, i) => {
                   const row = single?.report.results[i]?.rows[0];
@@ -291,7 +291,7 @@ function Workspace() {
                   return <article className="pg-card pg-result" key={i} aria-label={letter(i)}>
                     <Selector t={t} index={i} edit={edit} spec={spec} shared={pending || (fixed && i > 0)}/>
                     {p.model !== 'extract' && <strong>{p.model}</strong>}
-                    {row ? <AnswerView row={row} spec={single?.report.pipelines[i] ?? p} t={t}/> :
+                    {row ? <AnswerView row={row} spec={single?.report.pipelines[i] ?? p} documents={single?.input.documents ?? []} t={t}/> :
                       <p className="pg-empty">{pending ? t('근거 검색 중…', 'Retrieving…') : t('비교를 실행해 결과를 확인하세요.', 'Run the comparison to see results.')}</p>}
                   </article>;
                 })}

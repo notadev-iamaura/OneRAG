@@ -37,6 +37,21 @@ afterEach(() => {
 });
 
 describe('Playground', () => {
+  it('opens only the cited row on the matching sheet and removes stale locations', async () => {
+    const location = {sheet:'북쪽', cell:'B5',start:17,end:22};
+    const data = {...row,trace:[],evidence:{...evidence,location}};
+    const source = {name:'manual',text:'PW42       ' + quote + '\n다른 시트',
+      locations:[{...location,cell:'A5',start:0,end:4}, location, {...location,sheet:'남쪽',start:23,end:29}]};
+    const { rerender } = render(<AnswerView row={data} spec={base} t={ko=>ko} documents={[source]}/>);
+    fireEvent.click(screen.getByText('같은 행의 셀 확인'));
+    const context = await screen.findByRole('region',{ name:'행의 셀 값' });
+    expect(context).toHaveTextContent('A5 PW42');
+    expect(context).toHaveTextContent('B5 50 kg');
+    expect(context).not.toHaveTextContent('다른 시트');
+    rerender(<AnswerView row={data} spec={base} t={ko=>ko} documents={[{name:'manual',text:'수정본'}]}/>);
+    expect(screen.queryByText('같은 행의 셀 확인')).toBeNull();
+  });
+
   it('creates a bounded summary without documents, model names, traces or identifiers', async () => {
     const mock = await start();
     fireEvent.click(button('내보내기'));
