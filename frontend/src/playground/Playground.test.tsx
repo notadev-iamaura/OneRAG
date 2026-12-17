@@ -11,6 +11,7 @@ import {
   validCases, type Report,
 } from './experiment';
 import sample from './sample.json';
+import { readReport, reportLink } from './share';
 
 const quote = '🤖 기준: 50 kg';
 const evidence = { source: 'manual', quote, quote_start: 11, quote_end: 22, answer_start: 17, answer_end: 22 };
@@ -36,6 +37,43 @@ afterEach(() => {
 });
 
 describe('Playground', () => {
+  it('creates a bounded summary without documents, model names, traces or identifiers', async () => {
+    const mock = await start();
+    fireEvent.click(button('내보내기'));
+    const link = (screen.getByLabelText('읽기 전용 링크') as HTMLInputElement).value;
+    expect(link).toEqual(reportLink(report));
+    const hash = new URL(link).hash;
+    expect(readReport(hash)?.columns[0]?.outcomes).toEqual('P');
+    const changed = structuredClone(report);
+    changed.dataset = 'secret';
+    changed.results[0]!.rows[0]!.answer = 'private';
+    Object.assign(changed.results[0]!.summary, { text: 'private' });
+    expect(reportLink(changed)).toBe(link);
+    const privateLinks = ['org/secret', 'private'].map(model => reportLink({
+      ...report, pipelines: report.pipelines.map(p => ({...p, model})),
+    }));
+    expect(privateLinks[0]).toBe(privateLinks[1]);
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(readReport(hash.slice(0,-4))).toBeNull();
+    expect(readReport('#report=v1.'+'z'.repeat(3100))).toBeNull();
+    const data = readReport(hash)!;
+    data.columns[0]!.correct = 0;
+    expect(readReport('#report=v1.'+btoa(JSON.stringify(data)).replace(/=+$/, ''))).toBeNull();
+  });
+
+  it('displays a read-only report without submitting a comparison even on malformed links', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    window.history.replaceState(null, '', '/playground'+new URL(reportLink(report)).hash);
+    const { container } = render(<MemoryRouter><ConfigProvider><FeatureProvider><Playground/></FeatureProvider></ConfigProvider></MemoryRouter>);
+    expect(screen.getAllByText('100%')).toHaveLength(2);
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect((await axe(container)).violations.map(v => v.id)).toEqual([]);
+    window.location.hash = 'report=bad';
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('renders Unicode offsets and invalidates a result after a query change', async () => {
     const mock = await start();
     expect(mock.mock.calls[0]?.[0]).toContain('/api/playground/compare');
