@@ -10,7 +10,7 @@ import { Documents, Questions } from './Editors';
 import { AnswerView, Benchmark, type Label } from './Results';
 import { Setup, Selector } from './Setup';
 import {
-  letter, validCases, emptyCase, download, draftQuestions, initial, localOnly, request, storageKey, serverOrigin,
+  letter, validCases, emptyCase, download, draftQuestions, initial, localOnly, publicDemo, request, storageKey, serverOrigin,
   type Experiment, type Pipeline, type Question, type Report, type Source,
 } from './experiment';
 import sample from './sample.json';
@@ -18,7 +18,7 @@ import challenges from './counterexamples.json';
 import './playground.css';
 
 const referencesPrior = (text: string) => /(?:^|[^가-힣])(?:그|해당|위)\s*(?:모델|제품|분기)/.test(text);
-const example = sample.cases[0]?.question ?? '';
+const example = publicDemo ? 'AR-200의 탑재 무게는?' : sample.cases[0]?.question ?? '';
 const demo = { ...initial, documents: sample.documents, cases: [{ question: example }] };
 type Tab = 'compare' | 'benchmark' | 'setup';
 type Run = { input: Experiment; report: Report };
@@ -209,6 +209,11 @@ export default function Playground() {
               <Download size={18}/>{t('내보내기', 'Export')}</button>
           </div>
         </div>
+        {publicDemo && <div className="pg-public">
+          <p>{t('공개 데모로 문서와 질문을 전송합니다. 개인정보나 기밀은 넣지 마세요.',
+            'This demo sends documents and questions to a public server. Use non-sensitive text only.')}</p>
+          <a href="/bot">{t('기존 챗봇 열기', 'Open chat')}</a>
+        </div>}
         <nav className="pg-tabs" aria-label="Playground">
           {tabs.map(([id, Icon, label]) => <button key={id} aria-pressed={tab === id}
             disabled={pending} onClick={() => { setTab(id); setEditing(false); setExporting(false); setProblem(''); }}>

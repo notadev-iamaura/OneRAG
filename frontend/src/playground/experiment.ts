@@ -47,6 +47,7 @@ export const presets = {
   private: { ...base, min_coverage: 0.75, chunk_size: 250 },
 };
 export const initial: Profile = { pipelines: [base, presets.korean], fixed_context: false };
+export const publicDemo = document.documentElement.hasAttribute('data-public-demo');
 export const localOnly = document.documentElement.hasAttribute('data-playground-only');
 export const storageKey = 'onerag:playground:profile:v1';
 
