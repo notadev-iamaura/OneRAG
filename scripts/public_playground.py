@@ -16,6 +16,20 @@ from app import __version__
 from app.api.playground_offline import PlaygroundRoute, offline
 from app.modules.core.evaluation.playground import Experiment
 
+# The former hosted PWA served the old chat shell for every navigation, even
+# /health. A 404 at its original URL leaves that worker in control. Install a
+# network-only replacement for existing registrations. The new UI never registers
+# it. Leave saved inputs, caches and open pages untouched.
+RETIRE_DEMO_WORKER = """\
+self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    await self.clients.claim();
+    await self.registration.unregister();
+  })());
+});
+"""
+
 
 def browser_config() -> str:
     # Only the legacy chat UI uses this public backend origin.
@@ -79,6 +93,10 @@ def create_app(dist: Path, revision: str) -> FastAPI:
     @app.get("/config.js")
     def config() -> Response:
         return Response(script, media_type="text/javascript", headers=headers)
+
+    @app.get("/sw.js")
+    def retire_old_worker() -> Response:
+        return Response(RETIRE_DEMO_WORKER, media_type="text/javascript", headers=headers)
 
     @app.get("/playground")
     def playground() -> HTMLResponse:
