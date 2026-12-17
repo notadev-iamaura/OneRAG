@@ -1,7 +1,7 @@
 [project]
 name = "onerag"
-version = "1.2.1"
-description = "Production-ready modular RAG backend — swap Vector DB, LLM, Reranker with 1 line of config"
+version = "2.0.0"
+description = "Build. Compare. Verify. Compare RAG pipelines on your documents and inspect citations, abstentions and regressions."
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "MIT"}
@@ -28,7 +28,8 @@ keywords = [
     "reranker",
     "korean-nlp",
     "document-qa",
-    "production-ready",
+    "rag-evaluation",
+    "citations",
 ]
 
 dependencies = [
@@ -121,6 +122,11 @@ dependencies = [
     "duckduckgo-search>=8.1.1",
     "rouge-score>=0.1.2",
 ]
+
+[project.urls]
+Homepage = "https://github.com/notadev-iamaura/OneRAG"
+Playground = "https://demo-frontend-production-3c93.up.railway.app/playground"
+Changelog = "https://github.com/notadev-iamaura/OneRAG/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = [

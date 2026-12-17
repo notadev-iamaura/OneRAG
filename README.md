@@ -18,9 +18,17 @@
   <strong>한국어</strong> | <a href="README_EN.md">English</a>
 </p>
 
+<p align="center">
+  <a href="https://demo-frontend-production-3c93.up.railway.app/playground"><strong>설치 없이 Playground 체험</strong></a> ·
+  <a href="https://github.com/notadev-iamaura/OneRAG/releases/tag/v2.0.0">v2.0.0 다운로드</a> ·
+  <a href="docs/playground.md">사용 방법</a>
+</p>
+
 ## 내 문서로 비교하기
 
 같은 제품을 두고 **“AR-200의 탑재 무게는?”** 이라고 물어보세요. 샘플 문서에는 ‘적재 중량’이라고 적혀 있습니다. 키워드 검색은 답변을 보류하고, 한국어 확장 검색은 **50 kg**을 찾아 원문에서 표시합니다.
+
+[공개 데모](https://demo-frontend-production-3c93.up.railway.app/playground)에서 두 검색 결과가 바로 열립니다. **일괄 평가 → 평가 실행**을 누르면 답변과 보류를 문항별로 비교할 수 있습니다. 공개 서버에는 민감한 문서를 올리지 마세요. 비공개 문서는 아래 로컬 실행 방법을 이용하세요.
 
 ![동일한 질문에 대한 검색 결과와 인용 구절 비교](assets/playground.jpeg)
 
@@ -235,7 +243,7 @@ Query → Router → Expansion → Retriever → Cache → Reranker → Generato
 
 ## 프론트엔드 UI
 
-별도의 React 기반 웹 UI가 포함되어 있습니다. **[라이브 데모](https://demo-frontend-production-3c93.up.railway.app)**에서 바로 체험하거나, 로컬에서 실행할 수 있습니다.
+별도의 React 기반 웹 UI가 포함되어 있습니다. **[라이브 데모](https://demo-frontend-production-3c93.up.railway.app/playground)**에서 바로 체험하거나, 로컬에서 실행할 수 있습니다.
 
 <p align="center">
   <img src="assets/screenshot-chat-dark.png" alt="OneRAG Chat - Dark Mode" width="49%"/>
