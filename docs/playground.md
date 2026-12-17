@@ -77,7 +77,7 @@ make eval EVAL_ARGS="--dataset frontend/src/playground/policy.json"
 
 ## Usage
 
-**Documents** supports text PDFs up to 100 pages, CSV and Markdown tables and XLSX. Files are parsed in the browser. Running a comparison sends extracted text and locations to the server. Limit PDFs and workbooks to 5 MiB each. Use the first row for headers. The browser skips hidden sheets, rows, columns and formulas, and reads raw cell values without display formatting. Scans and password-protected files are unsupported. Editing text detaches its locations. Citations refer to the extracted text, with original page numbers or sheet and cell addresses when available.
+**Change files** supports text PDFs up to 100 pages, CSV and Markdown tables and XLSX. Files are parsed in the browser. Running a comparison sends extracted text and locations to the server. Limit PDFs and workbooks to 5 MiB each. Use the first row for headers. The browser skips hidden sheets, rows, columns and formulas, and reads raw cell values without display formatting. Scans and password-protected files are unsupported. Editing text detaches its locations. Citations refer to the extracted text, with original page numbers or sheet and cell addresses when available.
 
 **Export → View report** opens a read-only summary on the public Playground. Anyone with the link can read or change the encoded metrics and outcomes. The link omits document names, text, questions, answers, model IDs and credentials. The summary does not re-run the models. Review full JSON files separately before sharing.
 
