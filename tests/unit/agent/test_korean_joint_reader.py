@@ -329,6 +329,29 @@ def test_disallow_substrings_of_numbers_and_product_ids():
             resolve(q, [r], prompt(q, [r])[1], f"[1] {candidate}")
 
 
+@pytest.mark.parametrize("counter", ["번", "회", "명", "개", "건"])
+def test_an_indefinite_amount_does_not_establish_an_exact_number(counter):
+    from app.modules.core.generation.korean_fact_scope import vague_count
+
+    question = f"행사 기록에는 총 몇 {counter}이라고 나왔나요?"
+    for text in ("수많은 사례", "여러 차례", "무수히 많은 기록", "다수의 지원자"):
+        assert vague_count(question, text)
+    for text in (f"120{counter}", f"두 {counter}", f"여러 지역에서 3{counter}"):
+        assert not vague_count(question, text)
+    assert not vague_count("대략 몇 번인가요?", "수차례")
+    assert not vague_count("몇 번째로 큰가요?", "여러 도시 중 두 번째")
+
+
+def test_old_rule_and_replacement_must_not_swap_roles():
+    from app.modules.core.generation.korean_fact_scope import superseded_value
+
+    text = "기존에는 할인 한도가 20만원이었지만 앞으로는 45만원으로 바뀐다."
+    assert superseded_value("변경 후 한도는?", text, text.index("20"))
+    assert not superseded_value("변경 후 한도는?", text, text.index("45"))
+    assert not superseded_value("기존 한도는?", text, text.index("20"))
+    assert not superseded_value("변경 전과 변경 후 차이는?", text, text.index("20"))
+
+
 def test_multi_passage_support_stays_aligned_in_bounded_batches(monkeypatch):
     values = [
         reading(f"도시 {i}에서 전시회가 열린다.", "전시회", f"S{i}", support=i) for i in range(8)

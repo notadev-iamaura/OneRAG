@@ -296,8 +296,37 @@ def _limited_example(question: str, quote: str, title: str, after: str) -> bool:
     )
 
 
+def vague_count(question: str, answer: str) -> bool:
+    """A qualitative amount cannot establish the exact count being asked for."""
+    if not re.search(r"몇\s*(?:번|회|명|건|개|대|마리|곳)(?!째)|(?:총|전체)\s*횟수", question):
+        return False
+    if re.search(r"대략|얼추|약\s*몇|몇\s*번(?:째|\s*정도)", question):
+        return False
+    return bool(
+        re.search(r"(?:수많|여러|무수|다수|셀 수 없|숱한|많은|수차례)", answer)
+        and not re.search(r"\d|[한두세네다섯여섯일곱여덟아홉열]+\s*(?:번|회|명|건|개|대|마리|곳)", answer)
+    )
+
+
+def superseded_value(question: str, quote: str, start: int) -> bool:
+    """Reject an old threshold when an explicit policy change replaces it."""
+    if not re.search(r"내년|앞으로|변경\s*후|개정\s*후|새\s*기준", question):
+        return False
+    if re.search(r"기존|이전|과거|비교|차이|변경\s*전", question):
+        return False
+    before = quote[:start].split(". ")[-1]
+    after = quote[start:].split(". ")[0]
+    return bool(
+        re.search(r"기존에는|종전에는|이전에는|과거에는", before)
+        and not re.search(r"앞으로는|내년부터|변경한 뒤|개정 후", before)
+        and re.search(r"(?:지만|으나|반면)[, ]*(?:앞으로는|내년부터|개정 후|변경한 뒤)", after)
+    )
+
+
 def unsupported_scope(question: str, answer: str, quote: str, start: int, title: str) -> bool:
     """Check whether the selected mention covers the requested population and relation."""
+    if vague_count(question, answer) or superseded_value(question, quote, start):
+        return True
     distance = distance_bound(question, answer)
     if distance and (
         not distance[1] or (distance[0] == "최소" and re.search(r"\d\s*[~∼–]\s*$", quote[:start]))
