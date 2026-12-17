@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import time
+from bisect import bisect_right
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
@@ -31,9 +32,40 @@ class Input(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
 
 
+class SourceLocation(Input):
+    """Client-supplied provenance on the extracted text, in Unicode code points."""
+
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+    page: int | None = Field(default=None, ge=1, le=100000)
+    table: int | None = Field(default=None, ge=1, le=1500)
+    sheet: str | None = Field(default=None, min_length=1, max_length=31)
+    cell: str | None = Field(default=None, pattern=r"^[A-Z]{1,3}[1-9][0-9]{0,6}$")
+
+    @model_validator(mode="after")
+    def consistent(self) -> SourceLocation:
+        if self.start >= self.end or not (self.page or self.table or self.sheet):
+            raise ValueError("Location requires a nonempty page or cell span")
+        if self.sheet and (self.table or self.page or not self.sheet.strip()):
+            raise ValueError("Invalid worksheet location")
+        if bool(self.table or self.sheet) != bool(self.cell):
+            raise ValueError("Tables and worksheets require a cell")
+        return self
+
+
 class Document(Input):
     name: str = Field(min_length=1, max_length=160)
     text: str = Field(min_length=1, max_length=80000)
+    locations: list[SourceLocation] = Field(default_factory=list, max_length=1500)
+
+    @model_validator(mode="after")
+    def ordered_locations(self) -> Document:
+        previous = 0
+        for part in self.locations:
+            if part.start < previous or part.end > len(self.text):
+                raise ValueError("Locations must be ordered, disjoint and within the text")
+            previous = part.end
+        return self
 
     @field_validator("name", "text")
     @classmethod
@@ -99,6 +131,16 @@ class Experiment(Input):
         if sum(p.model != "extract" for p in self.pipelines) * len(self.cases) > 30:
             raise ValueError("At most 30 model calls per run")
         return self
+
+
+def _locate(row: Row, locations: dict[str, list[SourceLocation]]) -> None:
+    # Match the exact answer range, not the first occurrence of its text.
+    for cite in row.get("citations") or [row.get("evidence")]:
+        if not cite or not (parts := locations.get(cite["source"])):
+            continue
+        i = bisect_right(parts, cite["answer_start"], key=lambda part: part.start) - 1
+        if i >= 0 and cite["answer_end"] <= parts[i].end:
+            cite["location"] = parts[i].model_dump(exclude_none=True)
 
 
 def _span(row: Row, answer: str, local_start: int) -> Row:
@@ -361,6 +403,13 @@ async def compare(experiment: Experiment, generate: Generate | None = None) -> R
     ]
     # Preserve pre-context report hashes for experiments without explicit follow-ups.
     excluded: dict[str, Any] = {"pipelines": True, "fixed_context": True}
+    locations = {doc.name: doc.locations for doc in experiment.documents if doc.locations}
+    if locations:
+        for group in groups:
+            for row in group:
+                _locate(row, locations)
+    else:
+        excluded["documents"] = {"__all__": {"locations"}}
     omitted = {
         key
         for key in ("previous_question", "second_source")

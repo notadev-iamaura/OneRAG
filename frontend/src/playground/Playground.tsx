@@ -14,13 +14,14 @@ import {
   type Experiment, type Pipeline, type Question, type Report, type Source,
 } from './experiment';
 import { catalog, defaultExample, findExample, firstQuestion, type Example } from './examples';
+import { SharedReport, ShareLink } from './SharedReport';
 import './playground.css';
 
 const referencesPrior = (text: string) => /(?:^|[^가-힣])(?:그|해당|위)\s*(?:모델|제품|분기)/.test(text);
 type Tab = 'compare' | 'benchmark' | 'setup';
 type Run = { input: Experiment; report: Report };
 
-function TopBar({ openMenu }: { openMenu: () => void }) {
+function TopBar({ openMenu }: { openMenu?: () => void }) {
   const { config } = useConfig();
   const { messages, locale, setLocale } = useMenuMessages();
   const dark = useIsDarkMode();
@@ -33,7 +34,7 @@ function TopBar({ openMenu }: { openMenu: () => void }) {
     try { localStorage.setItem('darkMode', JSON.stringify(!dark)); } catch { /* Session only. */ }
   }
   return <header className="pg-top pg-flex">
-    {localOnly ? <img src="/chatbot.svg" alt="" width="26" height="26"/> :
+    {localOnly || !openMenu ? <img src="/chatbot.svg" alt="" width="26" height="26"/> :
       <button className="pg-mobile" aria-label={messages.nav.expandSidebar} onClick={openMenu}><Menu size={20}/></button>}
     <span>{config.brand.appName}</span><span className="pg-divider">/</span><b>Playground</b>
     <div className="pg-flex">
@@ -49,7 +50,7 @@ function TopBar({ openMenu }: { openMenu: () => void }) {
 
 function ExportMenu({ run, dismiss, t }: { run: Run; dismiss: () => void; t: Label }) {
   const { input, report } = run;
-  return <section className="pg-card pg-form">
+  return <><ShareLink report={report} t={t}/><section className="pg-card pg-form">
     <h2>{t('실험 내보내기', 'Export experiment')}</h2>
     <p>{t('결과에는 검색한 구절이, 재실행 파일에는 원문과 질문이 들어갑니다. 공유 전에 내용을 확인하세요.',
       'Reports contain retrieved passages. Replay files include full documents and questions. Review before sharing.')}</p>
@@ -63,10 +64,28 @@ function ExportMenu({ run, dismiss, t }: { run: Run; dismiss: () => void; t: Lab
         <Download size={16}/>{letter(i)} · {t('API 요청 본문', 'API payload')}</button>
       <code>POST /api/playground/{p.model === 'extract' ? 'compare' : 'models · X-API-Key'}</code>
     </div>)}
-  </section>;
+  </section></>;
 }
 
 export default function Playground() {
+  const [hash, setHash] = useState(window.location.hash);
+  const { locale } = useMenuMessages();
+  useEffect(() => {
+    const changed = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', changed);
+    return () => window.removeEventListener('hashchange', changed);
+  }, []);
+  if (!hash.startsWith('#report=')) return <Workspace/>;
+  const ko = locale === 'ko';
+  return <div className="pg pg-report" lang={ko ? 'ko' : 'en'}>
+    <div className="pg-page">
+      <TopBar/>
+      <SharedReport hash={hash} t={(a,b) => ko ? a : b}/>
+    </div>
+  </div>;
+}
+
+function Workspace() {
   const { locale } = useMenuMessages();
   const t: Label = (ko, en) => locale === 'ko' ? ko : en;
   const small = useMediaQuery('(max-width: 640px)');
@@ -264,7 +283,7 @@ export default function Playground() {
               {batch && !validCases(cases, docs) && <p>{t('문항을 열어 질문과 정답을 완성하세요.', 'Complete each question and answer above.')}</p>}
               {!builtIn && <p>{t('문서 수신 서버', 'Documents sent to')} · {serverOrigin()}</p>}
             </form>
-            {batch ? benchmark && <Benchmark report={benchmark.report} previous={previous} cases={benchmark.input.cases} t={t}/> :
+            {batch ? benchmark && <Benchmark report={benchmark.report} previous={previous} cases={benchmark.input.cases} documents={benchmark.input.documents} t={t}/> :
               <div className="pg-columns" aria-live="polite">
                 {pipelines.map((p, i) => {
                   const row = single?.report.results[i]?.rows[0];
@@ -272,7 +291,7 @@ export default function Playground() {
                   return <article className="pg-card pg-result" key={i} aria-label={letter(i)}>
                     <Selector t={t} index={i} edit={edit} spec={spec} shared={pending || (fixed && i > 0)}/>
                     {p.model !== 'extract' && <strong>{p.model}</strong>}
-                    {row ? <AnswerView row={row} spec={single?.report.pipelines[i] ?? p} t={t}/> :
+                    {row ? <AnswerView row={row} spec={single?.report.pipelines[i] ?? p} documents={single?.input.documents ?? []} t={t}/> :
                       <p className="pg-empty">{pending ? t('근거 검색 중…', 'Retrieving…') : t('비교를 실행해 결과를 확인하세요.', 'Run the comparison to see results.')}</p>}
                   </article>;
                 })}

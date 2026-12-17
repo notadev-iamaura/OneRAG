@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ConfigProvider } from '../core/ConfigProvider';
 import { FeatureProvider } from '../core/FeatureProvider';
@@ -11,6 +11,7 @@ import {
   validCases, type Report,
 } from './experiment';
 import sample from './sample.json';
+import { readReport, reportLink } from './share';
 
 const quote = '🤖 기준: 50 kg';
 const evidence = { source: 'manual', quote, quote_start: 11, quote_end: 22, answer_start: 17, answer_end: 22 };
@@ -36,6 +37,61 @@ afterEach(() => {
 });
 
 describe('Playground', () => {
+  it('opens only the cited row on the matching sheet and removes stale locations', async () => {
+    const location = {sheet:'북쪽', cell:'B5',start:17,end:22};
+    const data = {...row,trace:[],evidence:{...evidence,location}};
+    const source = {name:'manual',text:'PW42       ' + quote + '\n다른 시트',
+      locations:[{...location,cell:'A5',start:0,end:4}, location, {...location,sheet:'남쪽',start:23,end:29}]};
+    const { rerender } = render(<AnswerView row={data} spec={base} t={ko=>ko} documents={[source]}/>);
+    fireEvent.click(screen.getByText('같은 행의 셀 확인'));
+    const context = await screen.findByRole('region',{ name:'행의 셀 값' });
+    expect(context).toHaveTextContent('A5 PW42');
+    expect(context).toHaveTextContent('B5 50 kg');
+    expect(context).not.toHaveTextContent('다른 시트');
+    rerender(<AnswerView row={data} spec={base} t={ko=>ko} documents={[{name:'manual',text:'수정본'}]}/>);
+    expect(screen.queryByText('같은 행의 셀 확인')).toBeNull();
+  });
+
+  it('creates a bounded summary without documents, model names, traces or identifiers', async () => {
+    const mock = await start();
+    fireEvent.click(button('내보내기'));
+    const link = (screen.getByLabelText('읽기 전용 링크') as HTMLInputElement).value;
+    expect(link).toEqual(reportLink(report));
+    const hash = new URL(link).hash;
+    expect(readReport(hash)?.columns[0]?.outcomes).toEqual('P');
+    const changed = structuredClone(report);
+    changed.dataset = 'secret';
+    changed.results[0]!.rows[0]!.answer = 'private';
+    Object.assign(changed.results[0]!.summary, { text: 'private' });
+    expect(reportLink(changed)).toBe(link);
+    const privateLinks = ['org/secret', 'private'].map(model => reportLink({
+      ...report, pipelines: report.pipelines.map(p => ({...p, model})),
+    }));
+    expect(privateLinks[0]).toBe(privateLinks[1]);
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(readReport(hash.slice(0,-4))).toBeNull();
+    expect(readReport('#report=v1.'+'z'.repeat(3100))).toBeNull();
+    const data = readReport(hash)!;
+    data.columns[0]!.correct = 0;
+    expect(readReport('#report=v1.'+btoa(JSON.stringify(data)).replace(/=+$/, ''))).toBeNull();
+  });
+
+  it('displays a read-only report without submitting a comparison even on malformed links', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    window.history.replaceState(null, '', '/playground'+new URL(reportLink(report)).hash);
+    const { container } = render(<MemoryRouter><ConfigProvider><FeatureProvider><Playground/></FeatureProvider></ConfigProvider></MemoryRouter>);
+    expect(screen.getAllByText('100%')).toHaveLength(2);
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    await act(async () => {
+      expect((await axe(container)).violations.map(v => v.id)).toEqual([]);
+    });
+    window.history.replaceState(null, '', '/playground#report=bad');
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('renders Unicode offsets and invalidates a result after a query change', async () => {
     const mock = await start();
     expect(mock.mock.calls[0]?.[0]).toContain('/api/playground/compare');

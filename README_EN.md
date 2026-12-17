@@ -32,6 +32,8 @@ Ask **“AR-200의 탑재 무게는?”** (What payload can the AR-200 carry?). 
 
 **Try a use case**　[Customer support](https://demo-frontend-production-3c93.up.railway.app/playground?example=support) · [Product specifications](https://demo-frontend-production-3c93.up.railway.app/playground?example=specs) · [Internal policies](https://demo-frontend-production-3c93.up.railway.app/playground?example=policy)
 
+Select **Change files** to trace answers to PDF pages and spreadsheet cells. Use **Export → View report** to [share a read-only comparison](docs/playground.md#usage) without including the source text or questions. Both features are available in the hosted Playground and the latest source checkout.
+
 These Korean examples use fictional business documents. See [expected results](docs/playground.md#use-cases) or [run the prebuilt ZIP locally](docs/release-v2.md#english).
 
 ![Side-by-side abstention and highlighted citation](assets/playground.jpeg)

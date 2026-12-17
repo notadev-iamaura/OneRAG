@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, ChevronDown, Clock3, FileText, Layers, Search, TriangleAlert } from 'lucide-react';
 import { letter, regression, splitQuote, type Answer, type Pipeline, type Question, type Report } from './experiment';
+import type { Evidence, Source } from './experiment';
 
 export type Label = (ko: string, en: string) => string;
 
@@ -27,7 +28,35 @@ function reasonText(reason: string, t: Label) {
   return meanings[reason];
 }
 
-export function AnswerView({ row, spec, t }: { row: Answer; spec: Pipeline; t: Label }) {
+function SourceContext({ source, cite, t }: { source: Source; cite: Evidence; t: Label }) {
+  const [open, setOpen] = useState(false);
+  const origin = cite.location;
+  if (!origin || !source.locations) return null;
+  const row = origin.cell?.match(/\d+$/)?.[0];
+  const parts = source.locations.filter(p => p.page === origin.page && p.table === origin.table
+    && p.sheet === origin.sheet && p.cell?.match(/\d+$/)?.[0] === row);
+  if (!parts.some(p => p.start === origin.start && p.end === origin.end && p.cell === origin.cell
+    && p.start <= cite.answer_start && cite.answer_end <= p.end)) return null;
+  const chars = open ? Array.from(source.text) : [];
+  const text = (start: number, end: number) => chars.slice(start,end).join('');
+  return <details className="pg-context" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{row ? t('같은 행의 셀 확인', 'Inspect row') : t('페이지 텍스트 확인', 'Inspect page text')}</summary>
+    {open && <div className="pg-context-body" tabIndex={0} role="region"
+      aria-label={row ? t('행의 셀 값', 'Row values') : t('페이지 텍스트', 'Page text')}>
+      {parts.map(p => <p key={p.start}>
+        {p.cell && <b>{p.cell} </b>}
+        {p.start === origin.start ? <>
+          {text(p.start,cite.answer_start)}<mark>{text(cite.answer_start,cite.answer_end)}</mark>
+          {text(cite.answer_end,p.end)}
+        </> : text(p.start,p.end)}
+      </p>)}
+    </div>}
+  </details>;
+}
+
+export function AnswerView({ row, spec, t, documents = [] }: {
+  row: Answer; spec: Pipeline; t: Label; documents?: Source[];
+}) {
   const quotes = row.citations ?? (row.evidence ? [row.evidence] : []);
   const sources = new Set(quotes.map(quote => quote.source));
   const conflicts = row.trace.find(hit => hit.conflict_sources?.length)?.conflict_sources;
@@ -50,10 +79,20 @@ export function AnswerView({ row, spec, t }: { row: Answer; spec: Pipeline; t: L
     </div>
     {quotes.map((e, i) => {
       const marked = splitQuote(e);
+      const source = documents.find(d => d.name === e.source);
       return <section key={i} className="pg-cite">
-      <span className="pg-muted">{t('근거 (원문)', 'Evidence')} {quotes.length > 1 ? i + 1 : ''}</span>
+      <span className="pg-muted">{e.location?.cell ? t('근거 (셀 값)', 'Evidence (cell value)') : t('근거 (원문)', 'Evidence')} {quotes.length > 1 ? i + 1 : ''}</span>
       <strong><FileText size={18}/>{e.source}</strong>
+      {e.location && <div className="pg-origin">
+        {[
+          e.location.page && (t('페이지 ', 'Page ') + e.location.page),
+          e.location.table && (t('표 ', 'Table ') + e.location.table),
+          e.location.sheet && (t('시트 ', 'Sheet ') + e.location.sheet),
+          e.location.cell && (t('셀 ', 'Cell ') + e.location.cell),
+        ].filter(Boolean).join(' · ')}
+      </div>}
       <blockquote>{marked[0]}<mark>{marked[1]}</mark>{marked[2]}</blockquote>
+      {source && <SourceContext source={source} cite={e} t={t}/>}
     </section>;
     })}
     <div className="pg-diagnostics">
@@ -81,8 +120,8 @@ export function AnswerView({ row, spec, t }: { row: Answer; spec: Pipeline; t: L
   </>;
 }
 
-export function Benchmark({ report, previous, cases, t }: {
-  report: Report; previous: Report | null; cases: Question[]; t: Label;
+export function Benchmark({ report, previous, cases, t, documents = [] }: {
+  report: Report; previous: Report | null; cases: Question[]; t: Label; documents?: Source[];
 }) {
   const baseline = report.results[0]?.rows;
   const [filter, setFilter] = useState<'all' | 'failed' | 'different' | 'regressed'>('all');
@@ -175,7 +214,7 @@ export function Benchmark({ report, previous, cases, t }: {
           const row = rows[j], spec = report.pipelines[i];
           return row && spec && <article className="pg-card" key={i}>
             <span className="pg-letter">{letter(i)}</span>
-            <AnswerView row={row} spec={spec} t={t}/>
+            <AnswerView row={row} spec={spec} t={t} documents={documents}/>
           </article>;
         })}</div>}
       </details>)}
