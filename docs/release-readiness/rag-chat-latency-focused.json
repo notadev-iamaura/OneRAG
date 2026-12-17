@@ -1,0 +1,83 @@
+{
+  "independent": false,
+  "klue": {
+    "abstained": 38,
+    "answerable": 40,
+    "errors": 1,
+    "grounded": 33,
+    "identical_responses": false,
+    "median_ms": 5079.33,
+    "median_within_5s": false,
+    "n": 80,
+    "p95_ms": 9722.69,
+    "p95_within_10s": true,
+    "quality_preserved": true,
+    "responses_sha256": "bab5346ea6e3b382787df56d490d7bf93f5a310a553031ca59330ab396dfbce4",
+    "unanswerable": 40,
+    "within_10s": 76,
+    "within_5s": 38
+  },
+  "passed": true,
+  "pooled": {
+    "median_ms": 4742.775,
+    "median_within_5s": true,
+    "n": 120,
+    "p95_error_as_infinite_ms": 9759,
+    "p95_ms": 9722.69,
+    "p95_within_10s": true,
+    "within_10s": 115,
+    "within_5s": 66,
+    "median_error_as_infinite_ms": 4824.135
+  },
+  "release_eligible": false,
+  "tydi": {
+    "abstained": 20,
+    "answerable": 20,
+    "errors": 0,
+    "grounded": 16,
+    "identical_responses": true,
+    "median_ms": 3891.96,
+    "median_within_5s": true,
+    "n": 40,
+    "p95_ms": 9498.76,
+    "p95_within_10s": true,
+    "quality_preserved": true,
+    "responses_sha256": "92377993487e457828832df469b6b77fd2e203df8c35c9a1aa179a81e5ef3c87",
+    "unanswerable": 20,
+    "within_10s": 39,
+    "within_5s": 28
+  },
+  "comparison_to_mlx": {
+    "klue": {
+      "gains": 0,
+      "regressions": 0,
+      "unchanged": 71,
+      "faster": 43,
+      "generation_calls": 20
+    },
+    "tydi": {
+      "gains": 0,
+      "regressions": 0,
+      "unchanged": 40,
+      "faster": 20,
+      "generation_calls": 10
+    }
+  },
+  "generation": {
+    "model": "Gemma 4 12B IT Q4_K_M",
+    "gguf_sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+    "cache_prompt": false,
+    "answer_cache": false,
+    "calls": 30
+  },
+  "prior": {
+    "median_ms": 4020.445,
+    "p95_ms": 22153.04,
+    "within_10s": 69
+  },
+  "scope": "joint_korean_span, focused prompt, fixed round 16",
+  "code_sha256": "78b90a31eb3ca47d51e0f2b6c3931cb0cf910067d06002e5557d8610d07a55d6",
+  "runner_sha256": "3a06c5a7c1df49bffaaadaa58e772f91809e31e574e79fcaecc1ee2c0536d0cc",
+  "ranking_and_inputs_verified": true,
+  "device": "Apple M4 24 GB, MLX 0.31.2 FP16"
+}

@@ -42,6 +42,14 @@ body:
       description: Include the version or commit, language, retrieval settings and whether it ran locally.
     validations:
       required: true
+  - type: textarea
+    id: followup
+    attributes:
+      label: Follow-up check · 후속 검증
+      description: |
+        If the same case is already open, reply there. For a different failure, add the prior issue or PR number and the one input you changed.
+        같은 문제는 기존 이슈에 이어서 적어 주세요. 다른 문제라면 이전 이슈나 PR 번호, 달라진 조건 한 가지와 결과를 남겨 주세요.
+      placeholder: 제품 번호를 MX-3에서 MX-30으로 변경했을 때만 잘못된 보증 기간을 표시합니다.
   - type: checkboxes
     id: consent
     attributes:

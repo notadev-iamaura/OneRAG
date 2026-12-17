@@ -30,14 +30,29 @@ body:
     id: evidence
     attributes:
       label: Evidence and limitations · 확인 방법과 한계
-      description: Describe verification with a fictional example or a public reference. Give a period and denominator for metrics.
+      description: |
+        Describe verification with a fictional example or public reference. Give a period and denominator for metrics.
+        가상 예시나 공개 자료로 확인한 내용과 한계를 적어 주세요. 수치가 있다면 기간과 전체 건수도 적어 주세요.
     validations:
       required: true
+  - type: input
+    id: related
+    attributes:
+      label: Earlier public OneRAG issue or PR number · 관련 공개 이슈 또는 PR 번호
+      description: |
+        Optional. Include only a public OneRAG number. Use the original issue to update an existing listing or withdraw permission.
+        선택 사항입니다. 기존 사례를 수정하거나 동의를 철회할 때는 원래 이슈를 사용해 주세요.
+      placeholder: "#123"
+  - type: textarea
+    id: result
+    attributes:
+      label: Follow-up result · 이후 달라진 점
+      description: A change in workflow, outcome or remaining limitation. Omit private data. 변경 전후 결과나 남은 한계를 공개 가능한 범위에서 적어 주세요.
   - type: textarea
     id: excerpt
     attributes:
       label: Wording you approve for an optional listing · 사례집에 공개해도 되는 한 문장
-      description: Leave blank to keep this public issue out of the case list.
+      description: Leave blank to keep this public issue out of the case list. 이슈만 공개하려면 이 칸을 비워 두세요.
   - type: checkboxes
     id: consent
     attributes:

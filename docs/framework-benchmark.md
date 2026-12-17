@@ -2,6 +2,8 @@
 
 [채점 결과](release-readiness/framework-comparison.json) · [실행 코드](../scripts/rag_framework_benchmark.py) · [공개 예시](../frontend/src/playground/) · [English](#english)
 
+[KorQuAD 2 공개 자료 80문항 비교](korquad-transfer.md)에서는 문서 채팅용 BM25와 Playground 검색을 구분한다. 아래 예시와 문서 형식, 독해기, 보류 조건이 다르므로 결과를 합산하지 않는다.
+
 같은 문서에서 검색 방법을 바꾸면 읽을 근거가 어떻게 달라지는지 측정한다. 공개 Playground의 기본 예시, 고객센터, 제품 사양, 사내 규정, 조건과 충돌을 사용한다. 예시 5종은 각각 독립된 색인을 쓴다. 문서 14개에서 나눈 65개 구절과 56개 질문을 고정했다. 정답이 있는 질문은 35개이고 올바른 대응이 보류인 질문은 21개다.
 
 ## 2026년 12월 17일 결과
@@ -51,6 +53,8 @@ uv run --no-project --python 3.11 --with-requirements scripts/requirements-rag-f
 [비교 전용 설치 목록](../scripts/requirements-rag-frameworks.txt)의 LangChain Community 어댑터는 설치 버전에서 지원 종료 안내를 출력한다. 이 어댑터는 실험 환경에서만 사용한다. 서버 빌드나 하드웨어에 따라 생성 결과는 달라질 수 있다.
 
 ## English
+
+The [80-question external comparison](korquad-transfer.md#english) includes both the native document index and the Playground retrieval settings. It uses a different reader and held-out paragraphs, so interpret it separately from the bundled examples.
 
 Compare the same 56 bundled Playground questions, 14 documents and 65 passages. All three retrievers share Korean term normalization, headings and the same local GGUF reader. OneRAG adds constraint and conflict checks. The two BM25 integrations use their own ranking without these checks. Each reader call sees up to three passages. Zero means abstain. An invalid selection is an error. A grounded answer must match the exact value and the required source.
 

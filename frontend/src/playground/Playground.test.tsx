@@ -42,6 +42,7 @@ describe('Playground', () => {
     window.history.replaceState(null, '', '/playground?question=private#report-hidden');
     const { rerender } = render(<CommunityLinks ko/>);
     const paths = ['blob/main/docs/framework-benchmark.md',
+      'blob/main/docs/community.md',
       'issues/new?template=playground_case.yml', 'issues/new?template=adoption.yml'];
     const links = screen.getAllByRole('link');
     expect(links.map(link => link.getAttribute('href'))).toEqual(
@@ -51,7 +52,12 @@ describe('Playground', () => {
       expect(link).toHaveAttribute('target', '_blank');
     }
     expect(screen.getByRole('link', {name:'반례 제보'})).toBeVisible();
+    expect(screen.getByRole('link', {name:'기여 가이드'})).toBeVisible();
     rerender(<CommunityLinks ko={false}/>);
+    expect(screen.getByRole('link', {name:'Contribution guide'})).toHaveAttribute('href',
+      'https://github.com/notadev-iamaura/OneRAG/blob/main/docs/community.md#english');
+    expect(screen.getByRole('link', {name:'Framework comparison'})).toHaveAttribute('href',
+      'https://github.com/notadev-iamaura/OneRAG/blob/main/docs/framework-benchmark.md#english');
     expect(screen.getByRole('link', {name:'Share a use case'})).toBeVisible();
   });
 

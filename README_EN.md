@@ -36,7 +36,7 @@ Select **Change files** to trace answers to PDF pages and spreadsheet cells. Use
 
 These Korean examples use fictional business documents. See [expected results](docs/playground.md#use-cases) or [run the prebuilt ZIP locally](docs/release-v2.md#english).
 
-[Compare three retrievers with one reader](docs/framework-benchmark.md#english) · [Report a counterexample or share a deployment](docs/community.md#english)
+[Compare 56 bundled questions](docs/framework-benchmark.md#english) · [Compare 80 external Korean questions](docs/korquad-transfer.md#english) · [Report a counterexample or share a deployment](docs/community.md#english)
 
 ![Side-by-side abstention and highlighted citation](assets/playground.jpeg)
 
