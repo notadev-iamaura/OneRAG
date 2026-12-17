@@ -146,6 +146,8 @@ async def run(args: argparse.Namespace) -> Row:
     )
     if getattr(args, "mlx_encoder", False):
         candidate["mlx_encoder"] = True
+    if getattr(args, "focused_prompt", False):
+        candidate["focused_prompt"] = True
     models = {"reader": model_files(args.reader_dir), "verifier": model_files(args.verifier_dir)}
     retriever: Any
     if args.dataset == "tydi":
@@ -230,6 +232,7 @@ def main() -> int:
     parser.add_argument("--embedding-dir", type=Path)
     parser.add_argument("--device", choices=("mps", "cpu", "cuda"), default="cpu")
     parser.add_argument("--mlx-encoder", action="store_true", help="Run both experimental RoBERTa encoders on MLX")
+    parser.add_argument("--focused-prompt", action="store_true", help="Use focused local evidence for the joint reader")
     parser.add_argument("--mps-half", action="store_true", help="Use FP16 only for the joint reader's MPS encoders")
     parser.add_argument("--details", type=Path, help="New private directory for per-case receipts")
     parser.add_argument("--port", type=int, required=True)

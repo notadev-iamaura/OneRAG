@@ -1,0 +1,116 @@
+{
+  "breakdown": {
+    "negative/answered": 1,
+    "negative/no_retrieval": 1,
+    "positive/no_retrieval": 2
+  },
+  "code_sha256": "78b90a31eb3ca47d51e0f2b6c3931cb0cf910067d06002e5557d8610d07a55d6",
+  "generation_calls": 14,
+  "model_sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+  "n": 80,
+  "panel_sha256": "a7ec77c9c1ed0e351ff5574e05e50c1c7969b3d4408bcf5252c52dae2d64e14d",
+  "ranking_sha256": "03b06896a50957ad9b86dab6faa9b763560df5a695236ecc09d2aeffd74343b4",
+  "release_eligible": false,
+  "responses_sha256": "abfef55d891bf517db97b067770c7afedbb9a140d568632d0b7487bf850718f3",
+  "runner_sha256": "3a06c5a7c1df49bffaaadaa58e772f91809e31e574e79fcaecc1ee2c0536d0cc",
+  "scope": "KorQuAD 2, paired paragraph transfer",
+  "summary": {
+    "answerable": {
+      "correct": 22,
+      "n": 40,
+      "percent": 55.00000000000001,
+      "wilson95_percent": [
+        39.829091798932446,
+        69.29469218909473
+      ]
+    },
+    "answerable_answered": {
+      "correct": 34,
+      "n": 40,
+      "percent": 85,
+      "wilson95_percent": [
+        70.92767563351075,
+        92.9388122826795
+      ]
+    },
+    "answerable_reference_retrieved": {
+      "correct": 37,
+      "n": 40,
+      "percent": 92.5,
+      "wilson95_percent": [
+        80.1357664756899,
+        97.41639742254112
+      ]
+    },
+    "answerable_text_exact": {
+      "correct": 22,
+      "n": 40,
+      "percent": 55.00000000000001,
+      "wilson95_percent": [
+        39.829091798932446,
+        69.29469218909473
+      ]
+    },
+    "answerable_with_reference_retrieved": {
+      "correct": 22,
+      "n": 37,
+      "percent": 59.45945945945946,
+      "wilson95_percent": [
+        43.48596473022979,
+        73.65348180798539
+      ]
+    },
+    "answered_precision": {
+      "correct": 22,
+      "n": 35,
+      "percent": 62.857142857142854,
+      "wilson95_percent": [
+        46.336936843595765,
+        76.83418049663398
+      ]
+    },
+    "balanced_percent": 75,
+    "both_at_least_80": false,
+    "overall": {
+      "correct": 60,
+      "n": 80,
+      "percent": 75,
+      "wilson95_percent": [
+        64.51532538076634,
+        83.19376814245743
+      ]
+    },
+    "statuses": {
+      "abstained": 42,
+      "answered": 35,
+      "error": 3
+    },
+    "unanswerable": {
+      "correct": 38,
+      "n": 40,
+      "percent": 95,
+      "wilson95_percent": [
+        83.49612263085947,
+        98.61793326138512
+      ]
+    },
+    "unanswerable_reference_retrieved": {
+      "correct": 28,
+      "n": 40,
+      "percent": 70,
+      "wilson95_percent": [
+        54.569981181855496,
+        81.92515477025322
+      ]
+    },
+    "unanswerable_with_reference_retrieved": {
+      "correct": 27,
+      "n": 28,
+      "percent": 96.42857142857143,
+      "wilson95_percent": [
+        82.28780225664727,
+        99.36674801509622
+      ]
+    }
+  }
+}

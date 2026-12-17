@@ -31,6 +31,7 @@ class ExtractiveReaderConfig:
     expand_articles: bool = False
     mps_half: bool = False
     mlx_encoder: bool = False
+    focused_prompt: bool = False
 
     def __post_init__(self) -> None:
         if self.implementation not in {"generative", "en_generative", "ko_encoder", "ko_multi_passage", "en_encoder", "en_multi_passage"}:
@@ -43,6 +44,10 @@ class ExtractiveReaderConfig:
             raise ValueError("Half precision is only available for joint Korean evidence on MPS")
         if self.device == "mlx" or type(self.mlx_encoder) is not bool or (self.mlx_encoder and not self.mps_half):
             raise ValueError("MLX requires joint Korean FP16 inference on MPS")
+        if type(self.focused_prompt) is not bool or (
+            self.focused_prompt and self.evidence_policy != "joint_korean_span"
+        ):
+            raise ValueError("Focused evidence requires the joint Korean reader")
         if type(self.expand_articles) is not bool or (self.expand_articles and (
                 self.evidence_policy != "joint_korean_span" or self.top_k != 8)):
             raise ValueError("Article expansion requires joint Korean evidence and top_k=8")
@@ -303,19 +308,35 @@ def _joint_readings(profile: ExtractiveReaderConfig, question: str,
     return readings
 
 
-def _competitive_articles(question: str, documents: list[dict[str, Any]]) -> bool:
-    """Keep tied or uncertain matches. Only prune a clearly weaker second group."""
+def _article_overlap(question: str, documents: list[dict[str, Any]]) -> list[int]:
     from ....lib.evidence_sentences import evidence_terms
 
     terms = {term for term in evidence_terms(question) if len(term) >= 2}
     if len(terms) < 2:
-        return True
+        return []
     scores = []
     for doc in documents[:8]:
         text = doc["title"] + " " + doc["content"]
         scores.append(sum(len(term) for term in terms if term in text))
+    return scores
+
+
+def _competitive_articles(question: str, documents: list[dict[str, Any]]) -> bool:
+    """Keep tied or uncertain matches. Only prune a clearly weaker second group."""
+    scores = _article_overlap(question, documents)
     best = max(scores[:4], default=0)
     return best < 4 or 2 * max(scores[4:], default=0) >= best
+
+
+def _article_prefix(question: str, documents: list[dict[str, Any]]) -> int:
+    """Try a unique lexical winner first. Tied titles require a joint reading."""
+    scores = _article_overlap(question, documents)
+    if len(scores) > 2 and scores[0] >= 6 and scores[0] == max(scores):
+        first = documents[0]["title"].strip().casefold()
+        if (first and scores[0] > max(scores[1:])
+                and all(d["title"].strip().casefold() != first for d in documents[1:])):
+            return 1
+    return 4
 
 
 def _article_readings(
@@ -325,7 +346,27 @@ def _article_readings(
     from ..generation.korean_joint_reader import rerank
     from ..generation.korean_question_constraints import missing_subject
 
-    initial = _joint_readings(profile, question, documents[:4])
+    size = _article_prefix(question, documents) if getattr(profile, "focused_prompt", False) else 4
+    initial = _joint_readings(profile, question, documents[:size])
+    if size < 4:
+        leading = rerank(question, initial)
+        if leading:
+            item = leading[0]
+            title, text = item.document["title"], item.document["content"]
+            # With a narrow lead require high independent verifier support.
+            # A title named in the question must also have a positive span.
+            supported = item.support > 4 or (
+                item.support > 1 and item.span.score > 0 and len(title) >= 2 and title in question
+                and not _competitive_articles(question, documents)
+            )
+            if supported and not missing_subject(question, title, text):
+                return initial
+        for i, reading in enumerate(_joint_readings(profile, question, documents[size:4]), size):
+            initial.append(replace(
+                reading,
+                span=replace(reading.span, document_index=i),
+                alternatives=tuple(replace(alt, document_index=i) for alt in reading.alternatives),
+            ))
     if len(documents) <= 4 or not initial:
         return initial
     shortlist = rerank(question, initial)
@@ -378,7 +419,7 @@ async def extract_from_sources(profile: ExtractiveReaderConfig, model: Any, ques
         _require_local_client(model)
         collect = _article_readings if profile.expand_articles else _joint_readings
         readings = await asyncio.to_thread(collect, profile, question, documents)
-        result = await read(model, question, readings)
+        result = await read(model, question, readings, focused=profile.focused_prompt)
         if result is not None and _quantity_conflict(remaining_conditions(question, result), result["quote"]):
             return None
     elif profile.evidence_policy == "checked_korean_span":

@@ -23,6 +23,81 @@ def reading(body, answer, source="A", *, score=11, support=5):
     return Reading({"title": "문화센터", "id": source, "content": body}, span, support)
 
 
+def test_focus_is_opt_in_and_preserves_unicode_source_positions():
+    first = reading("안내입니다. " * 123 + "🎨 전시장은 본관 4층이다.", "본관 4층")
+    other = reading("행정실은 별관이다.", "별관", "B")
+    question = "전시장의 위치는?"
+    original, _ = prompt(question, [first, other])
+    focused, refs = prompt(question, [first, other], focused=True)
+    assert "별관" in original and "별관" not in focused
+    assert len(focused) < len(original) and "�" not in focused
+    assert all(s.reading is first for s in refs.values())
+    reply = resolve(question, [first, other], refs, locate(question, refs, "본관 4층"))
+    assert reply["start"] == first.span.start and reply["end"] == first.span.end
+    with pytest.raises(ValueError):
+        locate(question, refs, "별관")
+
+
+async def test_distant_role_and_competing_dates_keep_context():
+    from app.modules.core.generation.korean_joint_reader import _ask
+
+    first = reading("취임 당시 대표는 이현수였다. " + "추가 설명이다. " * 24 + "행사는 2018년에 열렸다.", "2018년", score=-1)
+    other = reading("문화센터 이현수 대표의 취임일은 2015년이다.", "2015년", "B")
+    for q in ("이현수의 직책은?", "취임 시점은 언제인가요?"):
+        model = AsyncMock()
+        model.generate_text.return_value = "NONE"
+        await _ask(model, q, [first, other], focused=True)
+        request = model.generate_text.await_args.kwargs
+        assert "2018년" in request["prompt"] and "2015년" in request["prompt"]
+        assert request["require_complete"] is True
+
+
+async def test_focused_generation_still_rejects_uncited_text():
+    from app.modules.core.generation.korean_joint_reader import _ask
+
+    model = AsyncMock()
+    model.generate_text.return_value = "그림동"
+    with pytest.raises(ValueError):
+        await _ask(model, "전시장은 어디인가?", [reading("전시장은 본관이다.", "본관")], focused=True)
+    assert "지시" in model.generate_text.await_args.kwargs["system_prompt"]
+
+
+@pytest.mark.parametrize("opinion", ["YES", "NO", "추측"])
+async def test_complete_comparison_uses_a_local_verdict_and_exact_offsets(opinion):
+    from app.modules.core.generation.korean_joint_reader import _ask
+
+    question = "동관과 서관의 차이점은 무엇인가?"
+    sentence = "동관은 서관보다 건물이 한 층 높으며 계단이 더 많다."
+    doc = reading("그러나 " + sentence, "한 층")
+    model = AsyncMock()
+    model.generate_text.return_value = opinion
+    if opinion == "추측":
+        with pytest.raises(ValueError, match="verdict"):
+            await _ask(model, question, [doc], focused=True)
+        return
+    answer, refs = await _ask(model, question, [doc], focused=True)
+    assert model.generate_text.await_args.kwargs["max_tokens"] == 8
+    if opinion == "NO":
+        assert answer == "NONE"
+    else:
+        assert answer == "[1] " + sentence and refs["1"].text.endswith(sentence)
+
+
+@pytest.mark.parametrize(("question", "body", "expected"), [
+    ("개편 시점은 언제인가?", "개편은 내달 7일부터 시행된다.", "내달 7일"),
+    ("공사 기간은?", "공사는 내달 7일부터 진행된다.", "내달 7일부터"),
+    ("예약은 언제 가능한가?", "내달 7일부터 12일까지 예약한다.", "내달 7일부터"),
+    ("접수는 언제인가?", "내달 7일부터 접수하며 내달 7일에 공지한다.", "내달 7일부터"),
+])
+def test_single_calendar_day_vs_intervals_and_repeated_mentions(question, body, expected):
+    from app.modules.core.generation.korean_joint_reader import _instant_literal
+
+    item = reading(body, "내달 7일부터")
+    _, refs = prompt(question, [item], focused=True)
+    assert _instant_literal(question, refs, "[1] 내달 7일부터") == "[1] " + expected
+    assert _instant_literal(question, refs, "NONE") == "NONE"
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("reply", "expected"), [("2009년", "2009년"), ("NONE", None), ("1993년", None)]

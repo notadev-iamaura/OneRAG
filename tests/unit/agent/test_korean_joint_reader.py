@@ -37,6 +37,8 @@ def reading(body, answer, key="S1", support=3, score=12):
         {"mps_half": True},
         {"mps_half": True, "device": "cuda"},
         {"mps_half": "false", "device": "mps"},
+        {"focused_prompt": "false"},
+        {"focused_prompt": True, "evidence_policy": "original"},
         {"mps_half": True, "device": "mps", "evidence_policy": "original"},
     ],
 )
@@ -433,6 +435,37 @@ def test_weak_article_pruning_keeps_ties_and_short_queries():
     assert not agent._competitive_articles(q, docs)
     assert agent._competitive_articles(q, [*docs, strong])
     assert agent._competitive_articles("공원", docs)
+
+
+def test_prefix_requires_unique_subject_and_margin_across_all_results():
+    question = "우리마을 도서관 전시회 일정은?"
+    strong = {"title": "우리마을", "content": "도서관 전시회 일정"}
+    rest = [{"title": f"행사{i}", "content": "문화 산책"} for i in range(7)]
+    assert agent._article_prefix(question, [strong, *rest]) == 1
+    assert agent._article_prefix(question, [strong, strong, *rest]) == 4
+    assert agent._article_prefix(question, [strong, {**strong, "title": "우리마을 도서관"}, *rest]) == 4
+    assert agent._article_prefix(question, [strong, *rest[:6], strong]) == 4
+    assert agent._article_prefix(question, [strong, *rest[:6], {**strong, "content": ""}]) == 4
+    assert agent._article_prefix("공원", [strong, *rest]) == 4
+
+
+@pytest.mark.parametrize("support, batches", [(5, [1]), (1, [1, 3])])
+def test_prefix_reuses_first_reading_and_restores_indices(monkeypatch, support, batches):
+    q = "우리마을 도서관 전시회 일정은?"
+    items = [reading("우리마을 도서관 전시회 일정은 5월이다.", "5월", support=support)]
+    for i in range(3):
+        other = reading("문화 산책은 7월이다.", "7월", key=f"d{i}", score=-5, support=-2)
+        items.append(replace(other, document={**other.document, "title": f"행사{i}"}))
+    calls = []
+
+    def collect(config, question, docs):
+        calls.append(len(docs))
+        return [r for r in items if r.document in docs]
+
+    monkeypatch.setattr(agent, "_joint_readings", collect)
+    result = agent._article_readings(profile(focused_prompt=True), q, [r.document for r in items])
+    assert calls == batches
+    assert [r.span.document_index for r in result] == list(range(sum(batches)))
 
 
 def test_multi_passage_support_stays_aligned_in_bounded_batches(monkeypatch):
