@@ -1,0 +1,26 @@
+# OneRAG 2.0.0
+
+[Playground 열기](https://demo-frontend-production-3c93.up.railway.app/playground) · [정식 릴리스](https://github.com/notadev-iamaura/OneRAG/releases/tag/v2.0.0) · [변경 기록](../CHANGELOG.md)
+
+## 사용 목적에 따라 시작하기
+
+- **설치 없이 체험**하려면 공개 Playground를 엽니다. 입력 문서와 질문이 공개 서버로 전송되므로 예시나 공개 자료만 사용하세요. 별도 키나 외부 모델 호출 없이 원문을 검색합니다.
+- **내 컴퓨터에서 비교**하려면 릴리스의 `onerag-playground-2.0.0.zip`을 풀고 README가 있는 폴더에서 아래 명령을 실행합니다. Python 3.11 이상과 uv가 필요합니다. 첫 실행에는 의존성을 받기 위한 네트워크가 필요합니다. [로컬 화면](http://127.0.0.1:5017/playground)을 열고 [사용 사례](playground.md#사용-사례)를 선택하세요.
+- **전체 서버와 모델 비교**에는 [소스 설치 방법](../README.md#시작하기)을 따릅니다. Python 휠과 소스 배포 패키지는 서버용입니다. 브라우저 화면과 Docker 구성까지 사용하려면 GitHub 소스 코드 또는 저장소를 사용하세요.
+
+```sh
+uv run --no-project --with-requirements requirements.txt python -m scripts.playground_server
+```
+
+## 1.x에서 이전하기
+
+1. 기존 설정과 데이터 볼륨을 백업합니다. Weaviate 1.41.3에 기존 볼륨을 연결하기 전에 [이전 절차](weaviate-upgrade.md)를 따르세요.
+2. 관리 기능과 업로드, OpenAI 호환 API에 사용할 `FASTAPI_AUTH_KEY`를 안전하게 설정합니다. 개발 환경에서도 보호된 기능에 키가 필요합니다. 업로드 토큰으로 문서를 삭제할 수 없습니다.
+3. 기존 판정 기반 재정렬을 사용한다면 [재정렬 설정](RERANK_MODE.md)을 검토하세요. 기본 모드는 `legacy`입니다. Jev를 사용하려면 모드와 키를 명시합니다.
+4. 기존 문서와 평가 문항으로 새 실패를 확인한 뒤 트래픽을 전환합니다. [한국어 평가 결과](release-readiness/rag-chat-results.md)와 [평가 재현 방법](release-readiness/rag-chat-replay.md)을 참고하세요. 실험용 독해기는 이번 릴리스에서 제외했습니다.
+
+## English
+
+Try the hosted demo with public content only. For local comparisons, extract `onerag-playground-2.0.0.zip`, run the command above in the extracted folder with Python 3.11+ and uv, and open the local URL. The first run downloads dependencies. The Python wheel and source distribution contain the API server. Use the GitHub source for the full development setup.
+
+Before upgrading, back up data and review [Weaviate volume migration](weaviate-upgrade.md), the server key requirement for protected endpoints and [reranking modes](RERANK_MODE.md). Compare known cases before switching traffic. Verify downloads against `SHA256SUMS` in the release.

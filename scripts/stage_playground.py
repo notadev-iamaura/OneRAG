@@ -59,9 +59,15 @@ def stage(destination: Path) -> str:
                 raise ValueError(name)
             if name == "uv.lock":
                 packages = tomllib.loads(content.read().decode())["package"]
-                pins = sorted(
-                    {f"{p['name']}=={p['version']}" for p in packages if "registry" in p["source"]}
-                )
+                pins = []
+                for package in packages:
+                    if "registry" not in package["source"]:
+                        continue
+                    pin = f"{package['name']}=={package['version']}"
+                    markers = package.get("resolution-markers", [])
+                    if markers:
+                        pin += " ; " + " or ".join(f"({marker})" for marker in markers)
+                    pins.append(pin)
                 (root / "constraints.txt").write_text("\n".join(pins) + "\n")
             else:
                 key = next(k for k in paths if name == k or name.startswith(k + "/"))
