@@ -69,6 +69,40 @@ def test_gate_compares_unrounded_combined_median_and_keeps_all_errors(monkeypatc
     assert last["klue"]["n"] == 80 and last["pooled"]["n"] == 120
 
 
+def test_pooled_p95_uses_114th_duration_and_unrounded_threshold(tmp_path, monkeypatch):
+    baseline = {}
+    for ds, size in (("klue", 80), ("tydi", 40)):
+        panel, rows, baseline[ds] = sample(size)
+        for part, data in panel.items():
+            (tmp_path / f"{ds}.{part}.json").write_bytes(encode(data))
+        (tmp_path / f"{ds}.json").write_bytes(encode(rows))
+    path = tmp_path / "baseline.json"
+    path.write_bytes(encode(baseline))
+    monkeypatch.setattr(gate, "BASELINE", path)
+    for row in rows[-6:]:
+        row["latency_ms"] = 25_000
+    rows[-7]["latency_ms"] = 10_000
+    target = tmp_path / "tydi.json"
+    target.write_bytes(encode(rows))
+    result = gate.report(tmp_path, tmp_path)
+    assert result["passed"] and not result["tydi"]["p95_within_10s"]
+    assert result["pooled"]["within_10s"] == 114
+    assert result["pooled"]["p95_error_as_infinite_ms"] == 10_000
+    rows[0].update(status="error", retrieved=[], latency_ms=1)
+    target.write_bytes(encode(rows))
+    with_error = gate.report(tmp_path, tmp_path)
+    assert with_error["pooled"]["p95_error_as_infinite_ms"] == 25_000
+    assert not with_error["passed"] and with_error["pooled"]["n"] == 120
+    rows[0] = sample(40)[1][0]
+    rows[-7]["latency_ms"] += 0.0001
+    target.write_bytes(encode(rows))
+    failed = gate.report(tmp_path, tmp_path)
+    assert failed["pooled"]["p95_ms"] == 10_000
+    assert not failed["passed"] and failed["pooled"]["within_10s"] == 113
+    assert failed["pooled"]["median_within_5s"]
+    assert failed["tydi"]["quality_preserved"]
+
+
 def test_faster_run_cannot_change_questions_evidence_or_retrieval():
     panel, rows, old = sample(2)
     for bad in (rows[:1], rows[::-1]):

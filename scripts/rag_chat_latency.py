@@ -1,4 +1,4 @@
-"""Check the 120-question experimental replay against its published P1 receipt."""
+"""Check fixed-panel quality, pooled median <= 5 s and nearest-rank p95 <= 10 s."""
 
 import argparse
 import hashlib
@@ -65,9 +65,16 @@ def report(panels: Path, responses: Path) -> Row:
         result[dataset] = check_panel(panel, rows, baseline[dataset])
         pooled.extend(rows)
     result["pooled"] = _timing(pooled)
+    # Expose the sensitivity to fast errors without discarding requests.
+    successful = sorted(row["latency_ms"] for row in pooled if row["status"] != "error")
+    rank = (95 * len(pooled) + 99) // 100
+    result["pooled"]["p95_error_as_infinite_ms"] = (
+        successful[rank - 1] if len(successful) >= rank else None
+    )
     result["passed"] = (
         len(pooled) == 120
         and result["pooled"]["median_within_5s"]
+        and result["pooled"]["p95_within_10s"]
         and all(result[key]["quality_preserved"] for key in ("klue", "tydi"))
     )
     return result

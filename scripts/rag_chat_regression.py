@@ -14,12 +14,16 @@ Row = dict[str, Any]
 
 def _timing(rows: list[Row]) -> Row:
     values = sorted(row["latency_ms"] for row in rows)
+    # Nearest rank. Compare the measured value before rounding for display.
+    p95 = values[math.ceil(0.95 * len(values)) - 1]
     return {
         "n": len(values),
         "median_ms": round(median(values), 3),
-        "p95_ms": round(values[math.ceil(0.95 * len(values)) - 1], 3),
+        "p95_ms": round(p95, 3),
         "median_within_5s": median(values) <= 5000,
+        "p95_within_10s": p95 <= 10_000,
         "within_5s": sum(ms <= 5000 for ms in values),
+        "within_10s": sum(ms <= 10_000 for ms in values),
     }
 
 
