@@ -4,6 +4,8 @@
 
 ## 첫 기여와 후속 검증
 
+[제품 사양 예시 열기](https://demo-frontend-production-3c93.up.railway.app/playground?example=specs)에서 **한국어 검색**의 결과를 확인한다. 첫 질문은 `MX-12`의 적재 중량과 `35 kg` 인용이 일치해야 한다. 질문에서 모델 번호만 `MX-123`으로 바꿔서 다시 실행한다. 이번에는 근거가 없으므로 보류해야 한다. 이처럼 조건을 하나만 바꾸면 어떤 변경에서 오류가 생겼는지 확인하기 쉽다.
+
 1. [공개 Playground](https://demo-frontend-production-3c93.up.railway.app/playground?example=specs)에서 모델 번호가 비슷한 제품을 비교한다. 직접 만든 가상 자료로 틀린 답변이나 근거 없는 답변을 재현해도 좋다. 비공개 자료는 개인 환경에서만 사용한다.
 2. [기존 이슈](https://github.com/notadev-iamaura/OneRAG/issues)를 확인한다. 같은 문제가 없으면 위 반례 양식에 가상 문서 한 줄, 질문, 예상 인용 또는 보류 이유, 실제 결과와 설정을 적는다. GitHub 이슈는 공개된다. 보고서 링크, 고객 정보, 내부 자료와 키는 넣지 않는다. 보안 문제는 [비공개로 신고한다](../SECURITY.md).
 3. 코드를 기여하려면 [품질 테스트](../tests/unit/test_playground_quality.py)에 재현 테스트를 추가한다. 같은 설정에서 맞아야 할 질문과 보류해야 할 질문을 한 쌍으로 검증한다. 제보자는 수정 후 다른 모델명이나 날짜로 다시 확인하고, 결과와 버전을 원래 이슈 또는 연결된 후속 PR에 남길 수 있다.
@@ -28,7 +30,7 @@ uv run python -m scripts.playground_eval --dataset frontend/src/playground/specs
 
 ## 외부 기여 현황
 
-2026년 12월 17일, [#183](https://github.com/notadev-iamaura/OneRAG/pull/183)까지 공개 PR 181건을 확인했다. 저장소 소유자와 봇을 제외한 개인 계정 4개가 5건을 제안했다. 2건 이상을 제출한 계정은 1개다. [#5](https://github.com/notadev-iamaura/OneRAG/pull/5), [#138](https://github.com/notadev-iamaura/OneRAG/pull/138), [#141](https://github.com/notadev-iamaura/OneRAG/pull/141), [#170](https://github.com/notadev-iamaura/OneRAG/pull/170)이 병합됐다. [#171](https://github.com/notadev-iamaura/OneRAG/pull/171)은 제출만 집계했다. 서로 다른 PR이 두 번 이상 병합된 외부 작성자는 0명이다.
+2026년 12월 17일, [#184](https://github.com/notadev-iamaura/OneRAG/pull/184)까지 공개 PR 182건을 확인했다. 저장소 소유자와 봇을 제외한 개인 계정 4개가 5건을 제안했다. 2건 이상을 제출한 계정은 1개다. [#5](https://github.com/notadev-iamaura/OneRAG/pull/5), [#138](https://github.com/notadev-iamaura/OneRAG/pull/138), [#141](https://github.com/notadev-iamaura/OneRAG/pull/141), [#170](https://github.com/notadev-iamaura/OneRAG/pull/170)이 병합됐다. [#171](https://github.com/notadev-iamaura/OneRAG/pull/171)은 제출만 집계했다. 서로 다른 PR이 두 번 이상 병합된 외부 작성자는 0명이다.
 
 아래 명령은 실행 시점의 모든 페이지를 읽는다. 작성자를 확인할 수 없는 PR은 별도로 세고 결과에 계정 이름은 넣지 않는다.
 
@@ -41,8 +43,10 @@ gh api --paginate 'repos/notadev-iamaura/OneRAG/pulls?state=all&per_page=100' \
 
 ## English
 
+[Open the product specs](https://demo-frontend-production-3c93.up.railway.app/playground?example=specs). With Korean search, check that the MX-12 answer quotes 35 kg. Change only the model to MX-123 and check that the system abstains. If a fix changes either outcome, record the setting and result on the original issue. Use the optional follow-up field to link a distinct new failure to a prior issue or PR.
+
 [Report a counterexample](https://github.com/notadev-iamaura/OneRAG/issues/new?template=playground_case.yml) with fictional inputs, one question, the expected source or abstention, and the observed result. Check existing issues first. Never include a report link, real ticket, log or credential. For a first patch, add a failing case and a nearby positive control to the [quality tests](../tests/unit/test_playground_quality.py). Verify the fix with a different date or product number. Link the test and follow-up evidence to the original issue.
 
 [Share a deployment](https://github.com/notadev-iamaura/OneRAG/issues/new?template=adoption.yml) only when authorized to post publicly. The optional listing needs separate consent and approved wording. Maintainers check the use stage, evidence and limitations before listing a pilot or production workflow once. Request an update or withdraw listing permission on the original issue. Our hosted Playground is first-party. No external deployment has been verified for listing as of December 17, 2026.
 
-The GitHub CLI command above counts submissions and merges separately, excluding the repository owner and bots. Through PR #183, four outside authors submitted five PRs. One submitted twice. Four PRs were merged, one per author.
+The GitHub CLI command above counts submissions and merges separately, excluding the repository owner and bots. Through PR #184, four outside authors submitted five PRs. One submitted twice. Four PRs were merged, one per author.

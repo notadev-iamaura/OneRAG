@@ -45,6 +45,10 @@ def test_public_forms_separate_consent_to_list_from_consent_to_post(form):
         assert len(checks) == 2 and "required" not in checks[1]
         assert "validations" not in fields["excerpt"]
         assert fields["stage"]["validations"]["required"] is True
+        assert fields["evidence"]["validations"]["required"] is True
+        for key in ("related", "result"):
+            assert "validations" not in fields[key]
     else:
+        assert "validations" not in fields["followup"]
         for key in ("example", "observed", "expected"):
             assert fields[key]["validations"]["required"] is True
