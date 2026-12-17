@@ -51,8 +51,16 @@ export function AnswerView({ row, spec, t }: { row: Answer; spec: Pipeline; t: L
     {quotes.map((e, i) => {
       const marked = splitQuote(e);
       return <section key={i} className="pg-cite">
-      <span className="pg-muted">{t('근거 (원문)', 'Evidence')} {quotes.length > 1 ? i + 1 : ''}</span>
+      <span className="pg-muted">{e.location?.cell ? t('근거 (셀 값)', 'Evidence (cell value)') : t('근거 (원문)', 'Evidence')} {quotes.length > 1 ? i + 1 : ''}</span>
       <strong><FileText size={18}/>{e.source}</strong>
+      {e.location && <div className="pg-origin">
+        {[
+          e.location.page && (t('페이지 ', 'Page ') + e.location.page),
+          e.location.table && (t('표 ', 'Table ') + e.location.table),
+          e.location.sheet && (t('시트 ', 'Sheet ') + e.location.sheet),
+          e.location.cell && (t('셀 ', 'Cell ') + e.location.cell),
+        ].filter(Boolean).join(' · ')}
+      </div>}
       <blockquote>{marked[0]}<mark>{marked[1]}</mark>{marked[2]}</blockquote>
     </section>;
     })}

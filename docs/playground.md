@@ -2,6 +2,16 @@
 
 [한국어](#사용-방법) · [English](#usage) · [Sample](../frontend/src/playground/sample.json) · [Public dataset results](release-readiness/rag-quality-results.md)
 
+## 페이지와 셀 확인
+
+**문서 변경 → 파일 선택**에서 미리 보고 적용합니다. 비교를 실행하면 추출한 내용과 위치가 서버로 전송됩니다. 파일 자체는 브라우저에서 처리합니다. 공개 서버에는 공개 자료만 사용하세요.
+
+- 텍스트 PDF는 100페이지 이내여야 합니다. 첫 장을 1페이지로 셉니다. 이미지에만 글자가 있는 스캔본과 비밀번호가 필요한 파일은 지원하지 않습니다. PDF의 복잡한 시각적 표는 페이지 단위로 확인하세요.
+- UTF-8 CSV와 마크다운 표에는 표 번호와 셀 주소를 표시합니다. 첫 행이 머리글이며 마크다운 구분선은 행 번호에서 제외합니다. 표의 첫 열과 열 제목으로 검색용 항목을 만듭니다. 예를 들어 세 번째 열의 값 35 kg에 대해 `MX-12 적재 중량: 35 kg`을 검색합니다. 셀 주소는 값 부분에만 연결됩니다.
+- XLSX는 표시된 시트의 첫 번째 비어 있지 않은 행을 제목으로 사용합니다. 수식, 숨김 시트·행·열은 제외합니다. 날짜나 통화처럼 서식이 있는 값은 저장된 원시 숫자로 읽힐 수 있습니다. 셀 주소는 빈 행과 열을 포함한 실제 주소입니다. 매크로, XLS, 병합 셀 복원은 지원하지 않습니다.
+- PDF와 XLSX는 각 5 MiB 이내이며 XLSX에서 읽는 XML은 총 8 MiB까지입니다. 추출 후 파일당 8만 자, 총 10만 자와 검색 구절 1,500개 이내로 준비하세요. 추출한 텍스트를 수정하면 위치 연결을 해제합니다.
+- 위치는 입력자가 제공한 추출 정보입니다. 서버는 답변이 해당 구간에 완전히 들어오는지 확인합니다. 파일의 진위나 원본의 레이아웃은 검증하지 않습니다. 개별 결과와 재실행 JSON에 위치를 포함하고 공유 보고서에서는 뺍니다.
+
 ## 읽기 전용 보고서
 
 비교나 일괄 평가를 실행한 다음 **내보내기 → 보고서 열기**에서 공유할 화면을 확인합니다. **링크 복사**로 전달하거나 브라우저 인쇄 메뉴에서 PDF로 저장할 수 있습니다. 복사 권한이 없으면 링크 입력란을 직접 복사하세요.
@@ -14,7 +24,7 @@
 
 1. 저장소 루트에서 `make eval`로 샘플을 검사하거나 `make playground`를 실행하고 [로컬 화면](http://127.0.0.1:5017/playground)을 엽니다. 처음 설치할 때 Python 3.11 이상과 uv가 필요합니다. 웹은 Node.js 20과 npm도 사용합니다.
 2. 기본 질문에서 **50 kg**이 강조되는지 확인합니다. **AR-200의 탑재 무게는?** 으로 바꾸면 한국어 검색만 같은 구절을 찾습니다. **AR-200의 제조국은?** 에는 둘 다 답변을 보류합니다.
-3. **문서 변경**에서 UTF-8 텍스트를 붙여넣거나 TXT, MD, CSV 파일을 엽니다. 줄 단위 텍스트로 읽습니다. 문서 적용 시 이전 문항을 교체하고 `항목: 값` 형식의 줄에서 초안을 만듭니다. 초안은 직접 검토하고 답이 없는 질문을 추가하세요.
+3. **문서 변경**에서 텍스트를 붙여넣거나 TXT, MD, CSV, PDF, XLSX 파일을 엽니다. 문서 적용 시 이전 문항을 교체하고 `항목: 값` 형식의 줄에서 초안을 만듭니다. 초안은 직접 검토하고 답이 없는 질문을 추가하세요.
 4. **구성**에서 두세 개의 검색 조건을 정합니다. **검색 과정**은 재정렬 전후 순위, 점수, 일치율, 원문 위치를 표시합니다. **일괄 평가**에서는 문항별 기대 답변과 지정한 출처를 검사합니다. 새 실패는 같은 문서와 문항을 직전 평가와 비교하거나 현재 구성 A와 비교한 결과입니다.
 5. **구성 저장**은 브라우저에 검색 조건과 모델 ID, 단가만 저장합니다. 문서나 관리자 키는 포함하지 않습니다. 저장한 구성은 직접 불러옵니다. **내보내기**에서 결과표, 재실행용 전체 입력, 특정 구성의 API 요청 본문을 각각 받을 수 있습니다. 원문과 검색 구절이 포함될 수 있으니 공유 전에 검토하세요.
 
@@ -64,6 +74,10 @@ make eval EVAL_ARGS="--dataset frontend/src/playground/policy.json"
 - P95는 문항별 검색과 답변 처리 시간의 95백분위입니다. 파일 전송과 최초 색인 시간은 제외합니다. 비용은 보고된 토큰 수와 사용자가 입력한 100만 토큰당 평균 단가로 추정합니다. 누락된 값은 `—`로 표시합니다.
 
 ## Usage
+
+**Documents** supports text PDFs up to 100 pages, CSV and Markdown tables and XLSX. Files are parsed in the browser. Running a comparison sends extracted text and locations to the server. Limit PDFs and workbooks to 5 MiB each. Use the first row for headers. The browser skips hidden sheets, rows, columns and formulas, and reads raw cell values without display formatting. Scans and password-protected files are unsupported. Editing text detaches its locations. Citations refer to the extracted text, with original page numbers or sheet and cell addresses when available.
+
+**Export → View report** opens a read-only summary on the public Playground. Anyone with the link can read or change the encoded metrics and outcomes. The link omits document names, text, questions, answers, model IDs and credentials. The summary does not re-run the models. Review full JSON files separately before sharing.
 
 Run `make eval` to check six answerable questions and two abstentions. Run `make playground` for the [local UI](http://127.0.0.1:5017/playground). Select English, change documents and review the editable drafts extracted from `key: value` lines. Add unanswerable cases. Use **Trace** to inspect candidate ranks, weighted scores, term coverage and source offsets. Changing inputs clears stale results. The full app also provides chat at `/bot`.
 

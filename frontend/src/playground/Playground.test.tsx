@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ConfigProvider } from '../core/ConfigProvider';
 import { FeatureProvider } from '../core/FeatureProvider';
@@ -68,8 +68,11 @@ describe('Playground', () => {
     const { container } = render(<MemoryRouter><ConfigProvider><FeatureProvider><Playground/></FeatureProvider></ConfigProvider></MemoryRouter>);
     expect(screen.getAllByText('100%')).toHaveLength(2);
     expect(screen.getByRole('table')).toBeInTheDocument();
-    expect((await axe(container)).violations.map(v => v.id)).toEqual([]);
-    window.location.hash = 'report=bad';
+    await act(async () => {
+      expect((await axe(container)).violations.map(v => v.id)).toEqual([]);
+    });
+    window.history.replaceState(null, '', '/playground#report=bad');
+    fireEvent(window, new HashChangeEvent('hashchange'));
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });

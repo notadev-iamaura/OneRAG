@@ -207,6 +207,7 @@
 .pg-public a { color: var(--indigo); font-weight: 650; text-decoration: underline }
 
 .pg-page a { color: var(--indigo); text-underline-offset: 3px }
+.pg-origin { color: var(--indigo); font-size: 14px; font-weight: 600; margin-top: 5px }
 .pg-outcomes { width: 100%; margin-top: 14px; text-align: center; font-variant-numeric: tabular-nums }
 .pg-outcomes :is(th,td) { padding: 7px; border-bottom: 1px solid var(--stroke) }
 .pg-outcomes th { background: var(--canvas); text-align: center }

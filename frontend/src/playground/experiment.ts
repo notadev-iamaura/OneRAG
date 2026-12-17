@@ -1,7 +1,10 @@
 import { getAdminAPIBaseURL } from '../services/adminService';
 import { getRequiredAdminAuthHeaders } from '../services/authHeaders';
 
-export interface Source { name: string; text: string }
+export interface OriginSpan {
+  start: number; end: number; page?: number; table?: number; sheet?: string; cell?: string;
+}
+export interface Source { name: string; text: string; locations?: OriginSpan[] }
 export interface Question { question: string; expected?: string; source?: string; second_source?: string; abstain?: boolean; previous_question?: string }
 export interface Pipeline {
   search: 'keyword' | 'korean'; model: string; chunk_size: number; top_k: number;
@@ -10,6 +13,7 @@ export interface Pipeline {
 export interface Profile { pipelines: Pipeline[]; fixed_context: boolean }
 export interface Experiment extends Profile { documents: Source[]; cases: Question[] }
 export interface Evidence {
+  location?: OriginSpan;
   source: string; quote: string; quote_start: number; quote_end: number;
   answer_start: number; answer_end: number;
 }
@@ -79,17 +83,18 @@ export function download(name: string, body: unknown) {
 }
 
 export function draftQuestions(files: Source[]): Question[] {
-  const items: Question[] = [];
+  const unique = new Map<string, Question | null>();
   for (const file of files) {
     for (const line of file.text.split(/\r?\n|[;；|]\s*(?=[^:：;；|\r\n]{1,100}[:：](?!\/\/)\s*\S)/)) {
       const fields = /^\s*[-*]?\s*([^:：]{2,160})(?:(?<!\d)[:：]|[:：](?!\d))(?!\/\/)\s*(.{1,300})$/.exec(line);
       if (fields && fields[1]?.trim() && fields[2]?.trim()) {
-        items.push({ question: fields[1].trim() + '?', expected: fields[2].trim(), source: file.name });
-        if (items.length >= 30) return items;
+        const question = fields[1].trim() + '?';
+        // A repeated column heading alone cannot identify a row.
+        unique.set(question, unique.has(question) ? null : { question, expected: fields[2].trim(), source: file.name });
       }
     }
   }
-  return items;
+  return [...unique.values()].filter((v): v is Question => v !== null).slice(0, 30);
 }
 
 export function serverOrigin() {

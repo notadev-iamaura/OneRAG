@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FilePlus2, Plus, Trash2 } from 'lucide-react';
 import { emptyCase, validCases, draftQuestions, type Question, type Source } from './experiment';
+import { acceptedFiles, readSource } from './sourceFiles';
 import type { Label } from './Results';
 
 const validDocs = (docs: Source[]) => docs.length <= 10
@@ -20,20 +21,23 @@ export function Documents({ docs, apply, cancel, sample, t }: {
     setBusy(true);
     setError(false);
     try {
-      if (list.length > 10 || list.some(f => !/\.(md|txt|csv)$/i.test(f.name) || f.size > 320000)) {
-        throw new Error();
+      if (list.length > 10) throw new Error();
+      const items: Source[] = [];
+      for (const file of list) {
+        items.push(await readSource(file));
+        if (!validDocs(items)) throw new Error();
       }
-      const items = await Promise.all(list.map(async f => ({ name: f.name, text: await f.text() })));
-      if (!validDocs(items)) throw new Error();
       setFiles(items);
     } catch { setError(true); } finally { setBusy(false); }
   }
 
   return <section className="pg-card pg-form">
     <h2>{t('비교할 문서', 'Documents')}</h2>
-    <p>{t('UTF-8 텍스트 파일을 선택하면 아래 목록이 바뀝니다. 최대 10개, 파일당 8만 자, 전체 10만 자까지 가능합니다.',
-      'Choose UTF-8 files to replace the list. Up to 10 files, 80k characters each, 100k in total.')}</p>
-    <input aria-label={t('파일 선택', 'Choose files')} type="file" multiple accept=".txt,.md,.csv" disabled={busy}
+    <p>{t('TXT, MD, CSV와 텍스트 PDF, XLSX를 브라우저에서 읽습니다. 최대 10개, 파일당 8만 자, 전체 10만 자까지 가능합니다.',
+      'Open TXT, MD, CSV, text PDFs and XLSX in your browser. Up to 10 files, 80k characters each, 100k in total.')}</p>
+    <p>{t('PDF·XLSX는 각 5 MiB까지입니다. 표는 첫 행을 제목으로 읽습니다. 수식과 숨긴 시트·행·열은 제외합니다. 텍스트를 수정하면 해당 문서의 위치 정보가 해제됩니다.',
+      'PDF/XLSX up to 5 MiB each. The first row supplies headings. Formulas and hidden sheets, rows and columns are skipped. Editing text clears its locations.')}</p>
+    <input aria-label={t('파일 선택', 'Choose files')} type="file" multiple accept={acceptedFiles} disabled={busy}
       onChange={e => { void importFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }}/>
     {files.map((doc, i) => <div key={i} className="pg-form">
       <div className="pg-flex">
@@ -42,10 +46,11 @@ export function Documents({ docs, apply, cancel, sample, t }: {
         <button type="button" disabled={busy} onClick={() => setFiles(files.filter((_, j) => j !== i))}
           aria-label={t('목록에서 제외 ', 'Remove ') + (i + 1)}><Trash2 size={18}/></button>
       </div>
+      {doc.locations && <span className="pg-muted">{t('위치가 연결된 구절', 'Linked passages')} · {doc.locations.length}</span>}
       <textarea rows={4} aria-label={t('문서 내용 ', 'Document text ') + (i + 1)} value={doc.text}
-        onChange={e => setFiles(files.map((d,j) => i === j ? { ...doc, text: e.target.value } : d))}/>
+        onChange={e => setFiles(files.map((d,j) => i === j ? { name: doc.name, text: e.target.value } : d))}/>
     </div>)}
-    {(error || !validDocs(files)) && <p className="pg-error" role="alert">{t('파일 형식, 크기, 빈 문서, 중복 이름을 확인하세요.', 'Check format, size, empty files and duplicate names.')}</p>}
+    {(error || !validDocs(files)) && <p className="pg-error" role="alert">{t('파일 형식과 크기, 중복 이름을 확인하세요. 스캔본이나 암호가 설정된 문서는 읽을 수 없습니다.', 'Check format, size and duplicate names. Scans and password-protected files are unsupported.')}</p>}
     <p>{t('적용하면 기존 문항을 비우고 문서에서 새 문항을 제안합니다. 실행할 때 문서를 서버에 보냅니다.',
       'Apply replaces the questions with editable drafts. Running sends the documents to the server.')}</p>
     <div className="pg-flex">
