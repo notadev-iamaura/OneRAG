@@ -23,7 +23,7 @@ from .korean_calendar_evidence import (
 from .korean_corroborated_evidence import _verified, select_supported_extent
 from .korean_definition_evidence import complete_definition, unit_definition
 from .korean_evidence_safety import _inside_identifier, safe_extent, safe_mention
-from .korean_fact_scope import unsupported_scope
+from .korean_fact_scope import superseded_value, unsupported_scope
 from .korean_literal_choice import (
     INSTRUCTIONS,
     confident,
@@ -767,6 +767,13 @@ def _survey_count(question: str, item: Reading) -> Row | None:
     return linked_count(question, item)
 
 
+def _topic_supported(question: str, item: Reading) -> bool:
+    if item.support > -3:
+        return True
+    title = "".join(item.document["title"].casefold().split())
+    return len(title) >= 2 and title in "".join(question.casefold().split())
+
+
 def resolve(
     question: str, readings: list[Reading], refs: dict[str, Sentence], raw: str
 ) -> Row | None:
@@ -809,8 +816,7 @@ def resolve(
         if item.support <= -3:
             # A shared literal can answer a nearby but different question. Require
             # a named topic in the request to override a strong negative judgment.
-            title = "".join(item.document["title"].casefold().split())
-            if len(title) < 2 or title not in "".join(question.casefold().split()):
+            if not _topic_supported(question, item):
                 return None
             if len(question.split()) > 3:
                 rest = question.replace(item.document["title"], " ")
@@ -1022,6 +1028,33 @@ def _unseen_proposal(question: str, item: Reading, refs: dict[str, Sentence]) ->
     return None
 
 
+def _no_supported_generation(question: str, readings: list[Reading]) -> bool:
+    """Prune blocked passages without dropping a same-year link or a supported fallback."""
+    if all(not _topic_supported(question, item) for item in readings):
+        if re.search(r"몇\s*년|연도|어느\s*해|해는", question):
+            return False
+        return resolve(question, readings, {}, "NONE") is None
+    # A dated ranking must establish the cutoff. Never infer it from an undated list.
+    cutoff = re.search(r"(?<!\d)(\d{4})\s*년(?:도)?\s*(?:까지|기준)", question)
+    if cutoff and re.search(r"가장|최초|최대|최소|최고|최저", question):
+        return not any(
+            cutoff[1] in item.document["title"] or cutoff[1] in item.document["content"]
+            for item in readings
+        )
+    # When all proposals for a requested amount refer to a superseded rule,
+    # a passage with no replacement amount cannot establish the new limit.
+    if len(readings) == 1 and re.search(r"금액|얼마|가격|한도", question):
+        item = readings[0]
+        span = item.span
+        if span.score <= 0 and superseded_value(question, span.quote, span.start - span.quote_start):
+            suffix = re.split(r"앞으로는|내년부터|개정 후|변경한 뒤", span.quote[span.end-span.quote_start:], maxsplit=1)
+            return len(suffix) == 2 and not re.search(r"\d|[만억천백십]원|무료|무상", suffix[1]) and all(
+                alt.start < span.quote_end and alt.end <= span.quote_end
+                for alt in item.alternatives
+            )
+    return False
+
+
 async def read(model: Any, question: str, readings: list[Reading]) -> Row | None:
     all_readings = readings
     readings = rerank(question, readings)
@@ -1075,6 +1108,8 @@ async def read(model: Any, question: str, readings: list[Reading]) -> Row | None
         # A salient subtotal in an insufficient passage cannot certify a total.
         return None
     if all(item.support <= 0 and item.span.score <= 8 for item in readings):
+        return None
+    if _no_supported_generation(question, readings):
         return None
     literal, refs = await _ask(model, question, readings)
     answer = resolve(question, readings, refs, literal)

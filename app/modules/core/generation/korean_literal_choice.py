@@ -114,6 +114,17 @@ def _calendar_endpoint(question: str, first: Reading) -> bool:
     return span.start == span.quote_start + match.start(1) and span.answer == match[1]
 
 
+def _competing_boundary(first: Reading, answer: str, start: int, end: int) -> bool:
+    """A relative prefix around the very same date is not a second date."""
+    span = first.span
+    if not re.fullmatch(r"(?:\d{4}년\s*)?(?:\d{1,2}월\s*)?\d{1,2}일", span.answer):
+        return True
+    return not (
+        start < span.start and end == span.end
+        and re.fullmatch(r"(?:지난|오는)\s*" + re.escape(span.answer), answer)
+    )
+
+
 def confident(question: str, first: Reading, others: tuple[Reading, ...] = ()) -> bool:
     """A high margin against no-answer is insufficient if another answer is nearly tied."""
     span = first.span
@@ -121,7 +132,11 @@ def confident(question: str, first: Reading, others: tuple[Reading, ...] = ()) -
         return _calendar_endpoint(question, first)
     if not first.alternatives or first.support < 2 or span.score < 8:
         return False
-    if span.score - max(s.score for s in first.alternatives) < 3:
+    if any(
+        span.score - s.score < 3
+        and (not _DATE.search(question) or _competing_boundary(first, s.answer, s.start, s.end))
+        for s in first.alternatives
+    ):
         # Two different passages about the named subject must independently
         # support the very same literal before relaxing a close span margin.
         title = first.document["title"]

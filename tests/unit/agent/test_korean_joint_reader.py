@@ -352,6 +352,49 @@ def test_old_rule_and_replacement_must_not_swap_roles():
     assert not superseded_value("변경 전과 변경 후 차이는?", text, text.index("20"))
 
 
+def test_ambiguous_day_still_needs_the_model_unless_boundaries_agree():
+    from app.modules.core.generation.korean_literal_choice import confident
+
+    body = "협약은 지난 12일에 체결했고 다음 12일에 시행한다."
+    query = "협약을 체결한 날짜는 언제인가요?"
+    primary = reading(body, "12일")
+    alt = reading(body, "지난 12일").span
+    assert confident(query, replace(primary, alternatives=(alt,)))
+    last = body.rindex("12일")
+    other = _cited_span(body, 0, "S1", last, last + 3, 11)
+    assert not confident(query, replace(primary, alternatives=(alt, other)))
+    assert not confident("협약의 마감일은 언제인가요?", replace(primary, alternatives=(alt,)))
+
+
+@pytest.mark.asyncio
+async def test_no_generation_when_a_strong_negative_has_no_named_topic():
+    from app.modules.core.generation.korean_joint_reader import read
+
+    model = AsyncMock()
+    candidate = reading("봄에는 노란 꽃이 핀다.", "노란 꽃", support=-5)
+    assert await read(model, "겨울에 볼 수 있는 꽃은?", [candidate]) is None
+    model.generate_text.assert_not_awaited()
+
+
+def test_keep_year_references_and_competing_documents():
+    from app.modules.core.generation.korean_joint_reader import _no_supported_generation
+
+    first = reading("대회는 2022년에 열렸다.", "2022년", support=-5)
+    second = reading("2025년까지 가장 넓은 곳은 서해다.", "서해", key="S2", score=2)
+    assert not _no_supported_generation("대회는 몇 년에 열렸나요?", [first])
+    assert not _no_supported_generation("안내 내용은?", [first])
+    q = "2025년 기준 가장 넓은 곳은?"
+    assert not _no_supported_generation(q, [first, second])
+    assert _no_supported_generation("2024년까지 가장 넓은 곳은?", [second])
+
+
+def test_replacement_amount_needs_review():
+    from app.modules.core.generation.korean_joint_reader import _no_supported_generation
+
+    text = "기존에는 5만원이었지만 앞으로는 10만원이다."
+    assert not _no_supported_generation("변경 후 금액은?", [reading(text, "5만원", score=-1)])
+
+
 def test_multi_passage_support_stays_aligned_in_bounded_batches(monkeypatch):
     values = [
         reading(f"도시 {i}에서 전시회가 열린다.", "전시회", f"S{i}", support=i) for i in range(8)
