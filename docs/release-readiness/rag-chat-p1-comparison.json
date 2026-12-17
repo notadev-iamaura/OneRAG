@@ -1,0 +1,296 @@
+{
+  "dataset": "KLUE-MRC and TyDi QA Primary Korean, round 16 (previously scored)",
+  "independent": false,
+  "release_eligible": false,
+  "before_revision": "11d9fb75e4ad97bc6ba3ce477579ea95bd64d89e",
+  "experimental_revision": "8bff4ec18e2ae43628292e56e8ba1a094120ac27",
+  "prior_code_sha256": "7a6191b6bc2181092f90c377fc3a9ac4d2eaf7c0eec8748722fd67b9032627d8",
+  "current_code_sha256": "49b2349e73300f5cc8c9ab67dfbcd7ceb7ac906f14d005d5ebce8276e0820dab",
+  "model_sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+  "device": "MPS FP16 (reader and verifier), local Gemma 4 12B Q4_K_M",
+  "panel_sha256": {
+    "tydi": "97b82b0f1efd5555a7f130513fc48e80aaabb08ef93e509813ba80ec74633582",
+    "klue": "2f5b1459b00adfbf5a2bbfe33e7cd013febfbfb1dc172da557ca87f89f85b7da"
+  },
+  "paired_method": "Every fifth item per dataset, starting with the first. Interleaved A/B then B/A. Prompt cache off.",
+  "full_method": "Experimental run includes 24 paired and 96 other questions. Historical comparison run was separate. Timing for all 120 is descriptive only.",
+  "later_article_check": {
+    "klue_rounds": "1-16",
+    "with_more_than_four_retrieved": 1259,
+    "would_skip_later_group": 468,
+    "positive_reference_in_ranks_5_to_8": 19,
+    "lost_by_lexical_check": 0
+  },
+  "first_iteration": {
+    "revision": "17ab9b3f1700cf3f227682a3b97dcbb2824549ca",
+    "comparison": {
+      "independent": false,
+      "release_eligible": false,
+      "klue": {
+        "before": {
+          "n": 16,
+          "median_ms": 16701.54,
+          "p95_ms": 27579.24,
+          "median_within_5s": false,
+          "grounded": 8,
+          "answerable": 9,
+          "abstained": 7,
+          "unanswerable": 7,
+          "errors": 0
+        },
+        "after": {
+          "n": 16,
+          "median_ms": 7152.255,
+          "p95_ms": 24927.77,
+          "median_within_5s": false,
+          "grounded": 8,
+          "answerable": 9,
+          "abstained": 7,
+          "unanswerable": 7,
+          "errors": 0
+        },
+        "gains": 0,
+        "regressions": 0,
+        "faster": 9
+      },
+      "tydi": {
+        "before": {
+          "n": 8,
+          "median_ms": 4685.8,
+          "p95_ms": 23897.76,
+          "median_within_5s": true,
+          "grounded": 2,
+          "answerable": 4,
+          "abstained": 4,
+          "unanswerable": 4,
+          "errors": 0
+        },
+        "after": {
+          "n": 8,
+          "median_ms": 4858.345,
+          "p95_ms": 22824.23,
+          "median_within_5s": true,
+          "grounded": 2,
+          "answerable": 4,
+          "abstained": 4,
+          "unanswerable": 4,
+          "errors": 0
+        },
+        "gains": 0,
+        "regressions": 0,
+        "faster": 3
+      },
+      "pooled": {
+        "before": {
+          "n": 24,
+          "median_ms": 12632.275,
+          "p95_ms": 25704.21,
+          "median_within_5s": false
+        },
+        "after": {
+          "n": 24,
+          "median_ms": 6164.275,
+          "p95_ms": 24121.68,
+          "median_within_5s": false
+        }
+      }
+    },
+    "changed_quote_count": 1
+  },
+  "pairs": {
+    "comparison": {
+      "independent": false,
+      "klue": {
+        "after": {
+          "abstained": 7,
+          "answerable": 9,
+          "errors": 0,
+          "grounded": 8,
+          "median_ms": 4954.705,
+          "median_within_5s": true,
+          "n": 16,
+          "p95_ms": 22505.22,
+          "unanswerable": 7
+        },
+        "before": {
+          "abstained": 7,
+          "answerable": 9,
+          "errors": 0,
+          "grounded": 8,
+          "median_ms": 16370.34,
+          "median_within_5s": false,
+          "n": 16,
+          "p95_ms": 25350.96,
+          "unanswerable": 7
+        },
+        "faster": 12,
+        "gains": 0,
+        "regressions": 0
+      },
+      "pooled": {
+        "after": {
+          "median_ms": 4796.66,
+          "median_within_5s": true,
+          "n": 24,
+          "p95_ms": 22505.22,
+          "total_s": 213.71,
+          "within_5s": 13
+        },
+        "before": {
+          "median_ms": 9639.64,
+          "median_within_5s": false,
+          "n": 24,
+          "p95_ms": 25006.29,
+          "total_s": 289.651,
+          "within_5s": 8
+        }
+      },
+      "release_eligible": false,
+      "tydi": {
+        "after": {
+          "abstained": 4,
+          "answerable": 4,
+          "errors": 0,
+          "grounded": 2,
+          "median_ms": 4038.64,
+          "median_within_5s": true,
+          "n": 8,
+          "p95_ms": 26233.57,
+          "unanswerable": 4
+        },
+        "before": {
+          "abstained": 4,
+          "answerable": 4,
+          "errors": 0,
+          "grounded": 2,
+          "median_ms": 4348.72,
+          "median_within_5s": true,
+          "n": 8,
+          "p95_ms": 25006.29,
+          "unanswerable": 4
+        },
+        "faster": 5,
+        "gains": 0,
+        "regressions": 0
+      },
+      "call_times": {
+        "old": {
+          "generation_calls": 12,
+          "generation_total_s": 179.04,
+          "outside_generation_median_ms": 4077.3
+        },
+        "new": {
+          "generation_calls": 8,
+          "generation_total_s": 116.196,
+          "outside_generation_median_ms": 4387.1
+        }
+      }
+    },
+    "proofs": {
+      "tydi": {
+        "ranking_sha256": "394f33d6ca7320374ef42974de87cd531d6a49e334cc402529913c4db9d53269",
+        "old_answers_sha256": "ef038c546bcd8a93a0441a99d97d825ee34b6d60527b6860eead50b5312f5bec",
+        "new_answers_sha256": "ef038c546bcd8a93a0441a99d97d825ee34b6d60527b6860eead50b5312f5bec",
+        "changed_responses": 0
+      },
+      "klue": {
+        "ranking_sha256": "733511cd9fa11d99006c992f987a01d2a2c72d3f5b54f0fc963e52ec26200a05",
+        "old_answers_sha256": "105e269d169b4f27bef8d6290a3baa17a0a9003f83980b2508860f2927a01c9f",
+        "new_answers_sha256": "105e269d169b4f27bef8d6290a3baa17a0a9003f83980b2508860f2927a01c9f",
+        "changed_responses": 0
+      }
+    }
+  },
+  "all": {
+    "comparison": {
+      "independent": false,
+      "klue": {
+        "after": {
+          "abstained": 38,
+          "answerable": 40,
+          "errors": 1,
+          "grounded": 33,
+          "median_ms": 10291.115,
+          "median_within_5s": false,
+          "n": 80,
+          "p95_ms": 32935.18,
+          "unanswerable": 40
+        },
+        "before": {
+          "abstained": 38,
+          "answerable": 40,
+          "errors": 1,
+          "grounded": 33,
+          "median_ms": 11282.68,
+          "median_within_5s": false,
+          "n": 80,
+          "p95_ms": 16705.66,
+          "unanswerable": 40
+        },
+        "faster": 15,
+        "gains": 0,
+        "regressions": 0
+      },
+      "pooled": {
+        "after": {
+          "median_ms": 9652.78,
+          "median_within_5s": false,
+          "n": 120,
+          "p95_ms": 32468.25,
+          "total_s": 1665.531,
+          "within_5s": 31
+        },
+        "before": {
+          "median_ms": 10044.045,
+          "median_within_5s": false,
+          "n": 120,
+          "p95_ms": 16493.93,
+          "total_s": 1098.224,
+          "within_5s": 36
+        }
+      },
+      "release_eligible": false,
+      "tydi": {
+        "after": {
+          "abstained": 20,
+          "answerable": 20,
+          "errors": 0,
+          "grounded": 16,
+          "median_ms": 6425.945,
+          "median_within_5s": false,
+          "n": 40,
+          "p95_ms": 27020.95,
+          "unanswerable": 20
+        },
+        "before": {
+          "abstained": 19,
+          "answerable": 20,
+          "errors": 0,
+          "grounded": 16,
+          "median_ms": 8018.795,
+          "median_within_5s": false,
+          "n": 40,
+          "p95_ms": 15530.88,
+          "unanswerable": 20
+        },
+        "faster": 6,
+        "gains": 1,
+        "regressions": 0
+      }
+    },
+    "proofs": {
+      "tydi": {
+        "ranking_sha256": "629df353cefca292501f0b53be0f2e8152e6c9e4886892fe51434e6324f53162",
+        "old_answers_sha256": "1f2a53532da457bda40872796aadb4768573b9d79787c27bf2c4f19a08cee54b",
+        "new_answers_sha256": "92377993487e457828832df469b6b77fd2e203df8c35c9a1aa179a81e5ef3c87",
+        "changed_responses": 1
+      },
+      "klue": {
+        "ranking_sha256": "5f46f369b825d9e58fdfd6642413d8c37e1d66d41e9dccb9e6c715e5c6d483ce",
+        "old_answers_sha256": "f802837cc4be9ad446ab85abb31f446e0a843929f22720059e300b3af4ddc743",
+        "new_answers_sha256": "f802837cc4be9ad446ab85abb31f446e0a843929f22720059e300b3af4ddc743",
+        "changed_responses": 0
+      }
+    }
+  }
+}
