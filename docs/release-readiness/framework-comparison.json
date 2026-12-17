@@ -1,0 +1,235 @@
+{
+  "answerable": 35,
+  "code_sha256": "d6c84505f2cb9f868da52be0bcc349dea5adcda6fcbe3f11d9b8fdf19a07cdde",
+  "independent": false,
+  "reader": {
+    "gguf_sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+    "seed": 42,
+    "temperature": 0
+  },
+  "scope": "bundled_playground_regression",
+  "suites": {
+    "counterexamples": {
+      "answerable": 17,
+      "documents": 5,
+      "input_sha256": "614e61b600a52ad8f845ea3d2256f9aa5dca4a20ec82cdc7770ccab4475df176",
+      "passages": 26,
+      "results": {
+        "langchain_bm25": {
+          "abstained": 12,
+          "calls": 30,
+          "empty": 0,
+          "errors": 0,
+          "first_hits": 16,
+          "grounded": 16,
+          "hits": 17
+        },
+        "llamaindex_bm25": {
+          "abstained": 11,
+          "calls": 30,
+          "empty": 0,
+          "errors": 0,
+          "first_hits": 16,
+          "grounded": 16,
+          "hits": 17
+        },
+        "onerag": {
+          "abstained": 13,
+          "calls": 30,
+          "empty": 13,
+          "errors": 0,
+          "first_hits": 17,
+          "grounded": 16,
+          "hits": 17
+        }
+      },
+      "unanswerable": 13
+    },
+    "policy": {
+      "answerable": 4,
+      "documents": 3,
+      "input_sha256": "c59711696c498c4e466f0828b8b2ae1647989ca8fcc609abc187033b4c19b964",
+      "passages": 10,
+      "results": {
+        "langchain_bm25": {
+          "abstained": 2,
+          "calls": 6,
+          "empty": 0,
+          "errors": 0,
+          "first_hits": 4,
+          "grounded": 4,
+          "hits": 4
+        },
+        "llamaindex_bm25": {
+          "abstained": 2,
+          "calls": 6,
+          "empty": 0,
+          "errors": 0,
+          "first_hits": 4,
+          "grounded": 4,
+          "hits": 4
+        },
+        "onerag": {
+          "abstained": 2,
+          "calls": 6,
+          "empty": 2,
+          "errors": 0,
+          "first_hits": 4,
+          "grounded": 4,
+          "hits": 4
+        }
+      },
+      "unanswerable": 2
+    },
+    "sample": {
+      "answerable": 6,
+      "documents": 2,
+      "input_sha256": "4fa3fccadfaa8e7bc052a2bf9ce2eb515b09882dec5d453cfafc10dd24f391b2",
+      "passages": 10,
+      "results": {
+        "langchain_bm25": {
+          "abstained": 2,
+          "calls": 8,
+          "empty": 0,
+          "errors": 0,
+          "first_hits": 6,
+          "grounded": 6,
+          "hits": 6
+        },
+        "llamaindex_bm25": {
+          "abstained": 2,
+          "calls": 8,
+          "empty": 0,
+          "errors": 0,
+          "first_hits": 6,
+          "grounded": 6,
+          "hits": 6
+        },
+        "onerag": {
+          "abstained": 2,
+          "calls": 8,
+          "empty": 2,
+          "errors": 0,
+          "first_hits": 6,
+          "grounded": 6,
+          "hits": 6
+        }
+      },
+      "unanswerable": 2
+    },
+    "specs": {
+      "answerable": 4,
+      "documents": 2,
+      "input_sha256": "e45f8d308f770b2139147fc6534754fc3a10a600935631aabdd1ac95f3f318ee",
+      "passages": 10,
+      "results": {
+        "langchain_bm25": {
+          "abstained": 2,
+          "calls": 6,
+          "empty": 0,
+          "errors": 0,
+          "first_hits": 2,
+          "grounded": 4,
+          "hits": 4
+        },
+        "llamaindex_bm25": {
+          "abstained": 2,
+          "calls": 6,
+          "empty": 0,
+          "errors": 0,
+          "first_hits": 4,
+          "grounded": 4,
+          "hits": 4
+        },
+        "onerag": {
+          "abstained": 2,
+          "calls": 6,
+          "empty": 2,
+          "errors": 0,
+          "first_hits": 4,
+          "grounded": 4,
+          "hits": 4
+        }
+      },
+      "unanswerable": 2
+    },
+    "support": {
+      "answerable": 4,
+      "documents": 2,
+      "input_sha256": "6dd90b588936788e96c3f4d27fc4dde4e358499d48d62f53e804194229258e3f",
+      "passages": 9,
+      "results": {
+        "langchain_bm25": {
+          "abstained": 2,
+          "calls": 6,
+          "empty": 0,
+          "errors": 0,
+          "first_hits": 4,
+          "grounded": 4,
+          "hits": 4
+        },
+        "llamaindex_bm25": {
+          "abstained": 2,
+          "calls": 6,
+          "empty": 0,
+          "errors": 0,
+          "first_hits": 4,
+          "grounded": 4,
+          "hits": 4
+        },
+        "onerag": {
+          "abstained": 2,
+          "calls": 6,
+          "empty": 2,
+          "errors": 0,
+          "first_hits": 4,
+          "grounded": 4,
+          "hits": 4
+        }
+      },
+      "unanswerable": 2
+    }
+  },
+  "top_k": 3,
+  "totals": {
+    "langchain_bm25": {
+      "abstained": 20,
+      "calls": 56,
+      "empty": 0,
+      "errors": 0,
+      "first_hits": 32,
+      "grounded": 34,
+      "hits": 35
+    },
+    "llamaindex_bm25": {
+      "abstained": 19,
+      "calls": 56,
+      "empty": 0,
+      "errors": 0,
+      "first_hits": 34,
+      "grounded": 34,
+      "hits": 35
+    },
+    "onerag": {
+      "abstained": 21,
+      "calls": 56,
+      "empty": 21,
+      "errors": 0,
+      "first_hits": 35,
+      "grounded": 34,
+      "hits": 35
+    }
+  },
+  "unanswerable": 21,
+  "versions": {
+    "bm25s": "0.3.17",
+    "httpx": "0.29.0",
+    "langchain-community": "0.4.2",
+    "langchain-core": "1.9.5",
+    "llama-index-core": "0.14.26",
+    "llama-index-retrievers-bm25": "0.9.0",
+    "numpy": "1.26.4",
+    "pydantic": "2.14.4",
+    "rank-bm25": "0.2.2"
+  }
+}

@@ -1,0 +1,10 @@
+# Optional isolated benchmark environment only. Do not install over OneRAG.
+langchain-community==0.4.2
+langchain-core==1.9.5
+rank-bm25==0.2.2
+llama-index-core==0.14.26
+llama-index-retrievers-bm25==0.9.0
+bm25s==0.3.17
+numpy==1.26.4
+pydantic==2.14.4
+httpx==0.29.0

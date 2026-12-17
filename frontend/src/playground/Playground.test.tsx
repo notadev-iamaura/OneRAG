@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { ConfigProvider } from '../core/ConfigProvider';
 import { FeatureProvider } from '../core/FeatureProvider';
 import Playground from './Playground';
+import { CommunityLinks } from './CommunityLinks';
 import { AnswerView, Benchmark } from './Results';
 import { axe } from '../test/axeHelper';
 import {
@@ -37,6 +38,28 @@ afterEach(() => {
 });
 
 describe('Playground', () => {
+  it('links to public resources without copying the local URL or report', () => {
+    window.history.replaceState(null, '', '/playground?question=private#report-hidden');
+    const { rerender } = render(<CommunityLinks ko/>);
+    const paths = ['blob/main/docs/framework-benchmark.md',
+      'issues/new?template=playground_case.yml', 'issues/new?template=adoption.yml'];
+    const links = screen.getAllByRole('link');
+    expect(links.map(link => link.getAttribute('href'))).toEqual(
+      paths.map(path => 'https://github.com/notadev-iamaura/OneRAG/' + path));
+    for (const link of links) {
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(link).toHaveAttribute('target', '_blank');
+    }
+    expect(screen.getByRole('link', {name:'반례 제보'})).toBeVisible();
+    rerender(<CommunityLinks ko={false}/>);
+    expect(screen.getByRole('link', {name:'Share a use case'})).toBeVisible();
+  });
+
+  it('does not add public submission links to private workspaces', async () => {
+    await start();
+    expect(screen.queryByRole('navigation', {name:'OneRAG 커뮤니티'})).not.toBeInTheDocument();
+  });
+
   it('opens only the cited row on the matching sheet and removes stale locations', async () => {
     const location = {sheet:'북쪽', cell:'B5',start:17,end:22};
     const data = {...row,trace:[],evidence:{...evidence,location}};

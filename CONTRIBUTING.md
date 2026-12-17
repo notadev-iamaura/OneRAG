@@ -3,6 +3,12 @@
 Thanks for helping improve OneRAG. This project aims to stay easy to run,
 modular, secure, and verifiable for real RAG deployments.
 
+## Start with a real question
+
+- [Report a counterexample](https://github.com/notadev-iamaura/OneRAG/issues/new?template=playground_case.yml) using fictional text. Pair it with a question that should succeed, then [check both results](docs/community.md#english) after the fix.
+- [Share a deployment](https://github.com/notadev-iamaura/OneRAG/issues/new?template=adoption.yml) if you have permission to describe it publicly. Listing consent is separate.
+- [Reproduce the framework comparison](docs/framework-benchmark.md#english) with the same passages, questions and reader before proposing retrieval changes.
+
 ## Before You Start
 
 1. Search existing issues and pull requests to avoid duplicate work.

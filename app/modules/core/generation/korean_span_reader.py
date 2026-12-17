@@ -91,10 +91,15 @@ class KoreanSpanReader:
             raise ValueError("Invalid reader length or abstention threshold")
         if not math.isfinite(self.rank_penalty) or self.rank_penalty < 0:
             raise ValueError("Invalid retrieval rank penalty")
-        self.device = torch.device(device)
+        self.device = torch.device("cpu" if device == "mlx" else device)
         self.tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True, use_fast=True)
         if not self.tokenizer.is_fast:
             raise ValueError("A fast tokenizer with passage offsets is required")
+        if device == "mlx":
+            from .korean_mlx_encoder import LocalEncoder
+
+            self.model: Any = LocalEncoder(path, qa=True)
+            return
         self.model = AutoModelForQuestionAnswering.from_pretrained(
             path, local_files_only=True, use_safetensors=True
         ).to(self.device).eval()

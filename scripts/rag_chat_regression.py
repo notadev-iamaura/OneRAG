@@ -19,6 +19,7 @@ def _timing(rows: list[Row]) -> Row:
         "median_ms": round(median(values), 3),
         "p95_ms": round(values[math.ceil(0.95 * len(values)) - 1], 3),
         "median_within_5s": median(values) <= 5000,
+        "within_5s": sum(ms <= 5000 for ms in values),
     }
 
 

@@ -15,6 +15,7 @@ import {
 } from './experiment';
 import { catalog, defaultExample, findExample, firstQuestion, type Example } from './examples';
 import { SharedReport, ShareLink } from './SharedReport';
+import { CommunityLinks } from './CommunityLinks';
 import './playground.css';
 
 const referencesPrior = (text: string) => /(?:^|[^가-힣])(?:그|해당|위)\s*(?:모델|제품|분기)/.test(text);
@@ -301,6 +302,7 @@ function Workspace() {
               {batch && t(' 비용은 입력한 평균 단가로 계산합니다. — 표시는 측정값이 없을 때 사용합니다.',
                 ' Cost uses the supplied blended rate. A dash indicates missing data.')}</p>
           </>}
+        {publicDemo && <CommunityLinks ko={locale === 'ko'}/>}
       </main>
     </div>
   </div>;

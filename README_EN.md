@@ -36,6 +36,8 @@ Select **Change files** to trace answers to PDF pages and spreadsheet cells. Use
 
 These Korean examples use fictional business documents. See [expected results](docs/playground.md#use-cases) or [run the prebuilt ZIP locally](docs/release-v2.md#english).
 
+[Compare three retrievers with one reader](docs/framework-benchmark.md#english) · [Report a counterexample or share a deployment](docs/community.md#english)
+
 ![Side-by-side abstention and highlighted citation](assets/playground.jpeg)
 
 Use Python 3.11+ and [uv](https://docs.astral.sh/uv/) for the CLI. Add Node.js 20 and npm for the web UI.
