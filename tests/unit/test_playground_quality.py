@@ -30,6 +30,56 @@ def check_spans(run: Experiment, row: dict[str, Any]) -> None:
     assert row["answer"] == ", ".join(values)
 
 
+@pytest.mark.parametrize("ending", ["누구야", "누구일까요", "뭐야", "무엇일까"])
+@pytest.mark.asyncio
+async def test_korean_question_endings_are_not_field_constraints(ending: str) -> None:
+    run = make_case(f"해설 담당자는 {ending}?", "해설 담당자: 박지민", min_coverage=1)
+    row = (await compare(run))["results"][0]["rows"][0]
+    assert row["answer"] == "박지민"
+    check_spans(run, row)
+
+
+@pytest.mark.parametrize("question", [
+    "누구야?", "해설 야간 담당자는 누구야?", "2028년 해설 담당자는 누구야?",
+    "해설 담당자는 누구든지?", "AR-12 해설 담당자는 누구야?",
+])
+@pytest.mark.asyncio
+async def test_korean_questions_still_need_a_matching_subject_and_constraints(question: str) -> None:
+    row = (await compare(make_case(question, "해설 담당자: 박지민")))["results"][0]["rows"][0]
+    assert row["status"] == "insufficient" and not row["evidence"]
+
+
+@pytest.mark.asyncio
+async def test_korean_question_word_has_no_bonus_and_keeps_keyword_comparison() -> None:
+    text = "해설 담당자: 박지민"
+    natural = make_case("해설 담당자는 누구야?", text)
+    direct = make_case("해설 담당자는?", text)
+    keyword = make_case("해설 담당자는 누구야?", text, search="keyword")
+    row = (await compare(natural))["results"][0]["rows"][0]
+    ref = (await compare(direct))["results"][0]["rows"][0]
+    assert row["trace"][0]["score"] == ref["trace"][0]["score"]
+    assert (await compare(keyword))["results"][0]["rows"][0]["status"] == "insufficient"
+
+
+@pytest.mark.asyncio
+async def test_question_words_cannot_promote_an_unscoped_partial_match() -> None:
+    run = make_case("야간 해설은 누구야?", "해설은 박지민이 맡는다.")
+    row = (await compare(run))["results"][0]["rows"][0]
+    assert row["status"] == "insufficient" and row["reason"] == "low_coverage"
+
+
+@pytest.mark.asyncio
+async def test_document_heading_can_anchor_a_korean_question() -> None:
+    run = make_case(
+        "박물관 행사에서 해설을 맡은 담당자는 누구야?",
+        "박물관 행사\n해설은 박지민이 맡는다.",
+        min_coverage=0.6,
+    )
+    row = (await compare(run))["results"][0]["rows"][0]
+    assert row["status"] == "matched"
+    check_spans(run, row)
+
+
 @pytest.mark.asyncio
 async def test_bundled_documents_require_independent_citations_and_explicit_context() -> None:
     payload = bundled_corpus()
