@@ -1,0 +1,95 @@
+{
+  "answerable": 40,
+  "device": "mlx",
+  "panel_sha256": "a7ec77c9c1ed0e351ff5574e05e50c1c7969b3d4408bcf5252c52dae2d64e14d",
+  "ranking_code_sha256": "6acaa8ba0393962292c241f15ab86fd0a2bbe489a825d9ab8fe849c5c70da8db",
+  "rankings_sha256": "06d50129b98a5c169df45c877ab2032e51863353803b9d705b477828b6f2373b",
+  "reader": "checked_korean_span",
+  "reader_code_sha256": "65a6ccc15a99b4dbe4bcc2e3be1dc6204b8f3bf4c642c64dbda317b7eace3544",
+  "reader_files": {
+    "config.json": "703f1a972c40f94125abf63172d8f96d17d69c5c19ec63a89d1b6afcce4638e6",
+    "eval_results.json": "0dd11cf908e62c4b759ee68e273b1b06bbe42572a39e307c263e6d23d00c40fb",
+    "model.safetensors": "b55bdfc6c8ccc6a11aa3b8971474ba9b69ade8fbbf5f466808de1a7d8b3b1d2e",
+    "special_tokens_map.json": "63cd5b53789b3b5ae2c3d7aa377bcba1557ff0b41dc69ce07b94350ea32291c2",
+    "tokenizer.json": "3c566bf9b0f40915b9a140c13a8828ccd67372bf5341ffedae8d96cee435eb2a",
+    "tokenizer_config.json": "8b5dfbc516df7c4fc4c43cab0d29bd57e76856ce22f38ac26bb1fa3db158cd25",
+    "vocab.txt": "1ad4978b5dbe269dcc402a3c6eb71ceab21d712bca3b7d3b9994845e54cdcb39"
+  },
+  "scope": "korquad2_paragraph_transfer",
+  "shared_terms_rankings_sha256": "daeb6d5fec178a6dcc9d501c4ae7bf3ff096dcfbb2b6f67d12ae371b019d3387",
+  "top_k": 3,
+  "totals": {
+    "langchain_bm25": {
+      "abstained": 34,
+      "grounded": 24,
+      "missing_negative": 3,
+      "missing_positive": 0,
+      "statuses": {
+        "abstained": 36,
+        "answered": 41,
+        "error": 3
+      },
+      "top1": 36,
+      "top3": 40
+    },
+    "llamaindex_bm25": {
+      "abstained": 34,
+      "grounded": 23,
+      "missing_negative": 3,
+      "missing_positive": 0,
+      "statuses": {
+        "abstained": 37,
+        "answered": 40,
+        "error": 3
+      },
+      "top1": 35,
+      "top3": 39
+    },
+    "onerag": {
+      "abstained": 2,
+      "grounded": 15,
+      "missing_negative": 37,
+      "missing_positive": 19,
+      "statuses": {
+        "abstained": 3,
+        "answered": 21,
+        "error": 56
+      },
+      "top1": 21,
+      "top3": 21
+    },
+    "onerag_document": {
+      "abstained": 37,
+      "grounded": 24,
+      "missing_negative": 1,
+      "missing_positive": 0,
+      "statuses": {
+        "abstained": 40,
+        "answered": 39,
+        "error": 1
+      },
+      "top1": 40,
+      "top3": 40
+    }
+  },
+  "unanswerable": 40,
+  "verifier_files": {
+    "config.json": "1f7092ef468dc9f841f5bfbb9d60095b8057f40d9179c437a743d1aa044fe9d0",
+    "model.safetensors": "7b6ac5dbac2c1bad001f730b019d0e416ffdeb9e487a996fb36440323b605655",
+    "special_tokens_map.json": "63cd5b53789b3b5ae2c3d7aa377bcba1557ff0b41dc69ce07b94350ea32291c2",
+    "tokenizer.json": "dacfab652386ca05c69f0639e623c71754ae01e2a5d3c88ed16e86ba11ce9dc3",
+    "tokenizer_config.json": "8c335996b382be0daf5ca42ddf4a91efbecf76826ccf26c9e46dd4bb424ded96"
+  },
+  "versions": {
+    "bm25s": "0.3.17",
+    "httpx": "0.29.0",
+    "kiwipiepy": "0.23.2",
+    "langchain-community": "0.4.2",
+    "langchain-core": "1.9.5",
+    "llama-index-core": "0.14.26",
+    "llama-index-retrievers-bm25": "0.9.0",
+    "numpy": "1.26.4",
+    "pydantic": "2.14.4",
+    "rank-bm25": "0.2.2"
+  }
+}
