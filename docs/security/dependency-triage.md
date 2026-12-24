@@ -61,10 +61,12 @@ note, not only in local chat history.
   pull request and writes the report to the job summary and an artifact.
 - The job blocks new package/advisory pairs and empty, skipped or inconsistent reports.
   The artifact contains the complete JSON report. The summary shows changes.
-- [runtime-advisories.json](runtime-advisories.json) records 57 distinct
-  package/advisory pairs in 13 packages. The raw report contains 68 rows including
-  11 repeated pairs from [main CI run 49232658575](https://github.com/notadev-iamaura/OneRAG/actions/runs/49232658575)
-  on 2026-12-14. This records observations without granting exceptions. A green
+- [runtime-advisories.json](runtime-advisories.json) tracks 26 distinct
+  package/advisory pairs in 11 packages. The [2026-12-14 run](https://github.com/notadev-iamaura/OneRAG/actions/runs/49232658575)
+  recorded 57 pairs in 13 packages. On 2026-12-24, the runtime lock moved
+  dnspython to 2.9.2 and filelock to 4.3.0. A fresh audit confirmed that all
+  31 associated pairs were resolved, so CI will flag any recurrence. This records
+  observations without granting exceptions. A green
   comparison still requires maintainers to resolve existing findings. Remove
   resolved IDs with the corresponding dependency fixes. Document any proposed
   additions under the risk acceptance process above.

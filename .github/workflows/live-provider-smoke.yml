@@ -91,13 +91,25 @@ jobs:
       # (해당 테스트 모듈은 환경 변수 부재 시 자체적으로 skip 처리됨)
       - name: 시크릿 존재 검사
         run: |
+          echo '### 외부 서비스 연결 검사 대상' >> "$GITHUB_STEP_SUMMARY"
+          targets=0
           if [ -z "$PINECONE_API_KEY" ] || [ -z "$PINECONE_TEST_INDEX" ]; then
             echo "::notice::PINECONE_API_KEY 또는 PINECONE_TEST_INDEX 시크릿이 없어 Pinecone 라이브 스모크를 건너뜁니다. 테스트 전용 인덱스를 프로비저닝한 뒤 두 시크릿을 등록하세요."
+            echo '- Pinecone 건너뜀 (테스트 키 또는 인덱스 없음)' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '- Pinecone 검사 대상' >> "$GITHUB_STEP_SUMMARY"
+            targets=$((targets + 1))
           fi
           if [ -z "$MONGODB_ATLAS_URI" ]; then
             echo "::notice::MONGODB_ATLAS_URI 시크릿이 없어 MongoDB Atlas 라이브 스모크를 건너뜁니다. 테스트 전용 클러스터 연결 문자열을 시크릿으로 등록하세요."
+            echo '- MongoDB Atlas 건너뜀 (테스트 연결 정보 없음)' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '- MongoDB Atlas 검사 대상' >> "$GITHUB_STEP_SUMMARY"
+            targets=$((targets + 1))
           fi
-          if { [ -z "$PINECONE_API_KEY" ] || [ -z "$PINECONE_TEST_INDEX" ]; } && [ -z "$MONGODB_ATLAS_URI" ]; then
+          echo "검사 대상 $targets/2. 실제 통과 여부는 다음 단계의 pytest 결과에서 확인하세요." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$targets" -eq 0 ]; then
+            echo '**실제 외부 연결 검사를 실행하지 않았습니다.**' >> "$GITHUB_STEP_SUMMARY"
             echo "::notice::라이브 프로바이더 시크릿이 하나도 등록되지 않아 전체 스모크를 건너뜁니다 (잡은 success로 종료). 워크플로 파일 상단 주석의 시크릿 안내를 참고하세요."
           fi
 
@@ -109,4 +121,4 @@ jobs:
         env:
           ONERAG_RUN_LIVE_PROVIDER_TESTS: "1"
           ENVIRONMENT: test
-        run: uv run pytest tests/integration/live -m integration -q --timeout=300
+        run: uv run pytest tests/integration/live -m integration -q -rs --timeout=300
