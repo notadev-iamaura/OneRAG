@@ -21,6 +21,8 @@
 - 관리자 설정의 버전 표기를 앱 버전과 맞췄습니다.
 
 ### 의존성
+- 서버와 경량 데모에서 pypdf를 7.2.x로 올려 PDF 처리 보안 경고를 해소했습니다. 잠금 버전은 7.2.0입니다.
+- Pillow 13.0.0의 CVE-2026-137940 한 건에만 [한시적 예외](docs/security/dependency-triage.md#temporary-exception-for-pillow-1300)를 적용했습니다. 2027년 1월 23일 00시(UTC)에 만료되며, 그 전에 수정판이 보고되면 다시 차단됩니다.
 - 프론트엔드 운영 패키지를 갱신하고 dnspython과 filelock에서 해소된 보안 경고 31건을 [회귀 검사](docs/security/dependency-triage.md) 대상으로 되돌렸습니다.
 
 ## [2.0.0] - 2026-12-17

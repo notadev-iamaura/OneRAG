@@ -19,6 +19,14 @@
 uv run --no-project --with-requirements requirements.txt python -m scripts.playground_server
 ```
 
+## PDF 처리와 이미지 보안
+
+서버와 경량 데모의 PDF 추출기는 pypdf 7.2.x를 사용합니다. 글꼴에 유니코드 매핑이 없는 한국어 PDF는 이전 버전과 마찬가지로 글자가 깨질 수 있습니다. 색인을 만들기 전에 원문과 추출 결과를 대조하세요.
+
+서버의 `PDFLoader`에는 선택 기능이 있습니다. `extraction-quality` 추가 패키지를 설치하고 `ONERAG_PDF_QUALITY_GATE=true`를 설정하면 품질 검사에 실패한 문서를 PyMuPDF로 다시 읽습니다. 기본값으로는 50자 미만의 문서에 이 검사를 적용하지 않습니다. 짧은 예제의 경우 `ONERAG_PDF_QUALITY_MIN_CHARS=1`에서 복구를 확인했습니다. 경량 데모에는 이 기능이 없습니다.
+
+Pillow 13.0.0의 [한시적 보안 예외](security/dependency-triage.md#temporary-exception-for-pillow-1300)는 CVE-2026-137940 한 건만 대상으로 하며 2027년 1월 23일 00시(UTC)에 만료됩니다.
+
 ## 1.x에서 이전하기
 
 1. 기존 설정과 데이터 볼륨을 백업합니다. Weaviate 1.41.3에 기존 볼륨을 연결하기 전에 [이전 절차](weaviate-upgrade.md)를 따르세요.
@@ -27,6 +35,8 @@ uv run --no-project --with-requirements requirements.txt python -m scripts.playg
 4. 기존 문서와 평가 문항으로 새 실패를 확인한 뒤 트래픽을 전환합니다. [한국어 평가 결과](release-readiness/rag-chat-results.md)와 [평가 재현 방법](release-readiness/rag-chat-replay.md)을 참고하세요. 실험용 독해기는 이번 릴리스에서 제외했습니다.
 
 ## English
+
+The server and lightweight demo use pypdf 7.2.x. As before, verify Korean text in PDFs without a Unicode mapping. The server's optional PDF quality check can retry extraction with PyMuPDF. The [temporary Pillow exception](security/dependency-triage.md#temporary-exception-for-pillow-1300) covers only CVE-2026-137940 on 13.0.0 until 2027-01-23 00:00 UTC.
 
 Version 2.1 adds page and row inspection and shareable comparison summaries. When a web search returns no matches, the next configured service can receive the query. The server also checks repeated amounts more carefully and writes complete upload job snapshots before replacing the previous file. Experimental reader measurements do not describe the public demo. The reader stays on a separate branch.
 

@@ -53,6 +53,31 @@ If a vulnerability cannot be fixed immediately, record:
 Risk acceptance should be visible in a pull request, issue, or release-readiness
 note, not only in local chat history.
 
+## v2.1.0 PDF and image handling
+
+The server and lightweight demo require pypdf 7.2.x to address
+[CVE-2026-150312](https://github.com/advisories/GHSA-vxwm-8m4v-3m2w).
+The lock selects 7.2.0. Tests exercise text extraction, page numbers, a blank
+middle page and invalid input using real PDF streams.
+
+### Temporary exception for Pillow 13.0.0
+
+OneRAG maintainers temporarily accept only
+[CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
+on Pillow 13.0.0 from 2026-12-24 until **2027-01-23 00:00 UTC** (exclusive).
+The advisory remains unresolved. Image upload validation in
+[`app/api/image_chat.py`](../../app/api/image_chat.py) opens and verifies
+images. We found no direct use of the affected ImageMath operations.
+This source review cannot rule out indirect use by dependencies.
+
+The [CI check](../../scripts/check_runtime_audit.py) keeps the finding visible
+outside the historical baseline. It blocks the finding at expiry, on another
+Pillow version, when the audit lists a fix or omits fix information, or if
+the checked Python sources reference ImageMath or _imagingmath.
+Other new advisories still block. Maintainers should test a fixed version
+as soon as one is available, remove the exception and rerun the runtime audit
+and image upload tests. No automatic extension is granted.
+
 ## Automated Audit (CI)
 
 - `make audit` exports the runtime lock (`uv export --no-dev`) and runs

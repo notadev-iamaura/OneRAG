@@ -56,7 +56,7 @@ dependencies = [
     "openai>=1.10.0,<2",
     "cohere==4.37",
     # Document Processing
-    "pypdf>=5.0.0,<7",  # 5.x+: ARC4 deprecation 경고 수정됨
+    "pypdf>=7.2.0,<7.3",  # CVE-2026-150312
     "python-docx==1.1.0",
     "openpyxl==3.1.2",
     "pandas>=2.2.0",
