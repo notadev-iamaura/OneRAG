@@ -297,32 +297,37 @@ class GrokCollectionManager:
         self,
         collection_id: str,
         file_id: str,
-        timeout_seconds: int = 120,
+        timeout_seconds: float = 120,
         poll_interval_seconds: float = 3.0,
     ) -> dict[str, Any]:
         """Poll a Collection document until it is processed or failed."""
-        deadline = asyncio.get_running_loop().time() + timeout_seconds
-        while True:
-            document = await self.get_document(collection_id, file_id)
-            status = document.get("status")
-            if status == DOCUMENT_STATUS_PROCESSED:
-                return document
-            if status == DOCUMENT_STATUS_FAILED:
-                raise RetrievalError(
-                    ErrorCode.GROK_003,
-                    reason=document.get("error_message", "document processing failed"),
-                    collection_id=collection_id,
-                    file_id=file_id,
-                )
-            if asyncio.get_running_loop().time() >= deadline:
-                raise RetrievalError(
-                    ErrorCode.GROK_003,
-                    reason="timed out waiting for xAI document processing",
-                    collection_id=collection_id,
-                    file_id=file_id,
-                    status=status,
-                )
-            await asyncio.sleep(poll_interval_seconds)
+        status = None
+        deadline = asyncio.timeout(timeout_seconds)
+        try:
+            async with deadline:
+                while True:
+                    document = await self.get_document(collection_id, file_id)
+                    status = document.get("status")
+                    if status == DOCUMENT_STATUS_PROCESSED:
+                        return document
+                    if status == DOCUMENT_STATUS_FAILED:
+                        raise RetrievalError(
+                            ErrorCode.GROK_003,
+                            reason=document.get("error_message", "document processing failed"),
+                            collection_id=collection_id,
+                            file_id=file_id,
+                        )
+                    await asyncio.sleep(poll_interval_seconds)
+        except TimeoutError as error:
+            if not deadline.expired():
+                raise
+            raise RetrievalError(
+                ErrorCode.GROK_003,
+                reason="timed out waiting for xAI document processing",
+                collection_id=collection_id,
+                file_id=file_id,
+                status=status,
+            ) from error
 
     async def close(self) -> None:
         """Close reusable HTTP clients."""
