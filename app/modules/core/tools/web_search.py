@@ -124,7 +124,7 @@ class TavilyProvider:
             except ImportError:
                 logger.warning("tavily-python 패키지가 설치되지 않았습니다.")
             except Exception as e:
-                logger.warning(f"Tavily 클라이언트 초기화 실패: {e}")
+                logger.warning(f"Tavily 클라이언트 초기화 실패: {type(e).__name__}")
 
     @property
     def name(self) -> str:
@@ -182,7 +182,7 @@ class TavilyProvider:
             )
 
         except Exception as e:
-            logger.error(f"Tavily 검색 실패: {e}")
+            logger.error(f"Tavily 검색 실패: {type(e).__name__}")
             raise
 
 
@@ -285,7 +285,7 @@ class BraveProvider:
             )
 
         except Exception as e:
-            logger.error(f"Brave Search 실패: {e}")
+            logger.error(f"Brave Search 실패: {type(e).__name__}")
             raise
 
 
@@ -359,7 +359,7 @@ class DuckDuckGoProvider:
             )
 
         except Exception as e:
-            logger.error(f"DuckDuckGo 검색 실패: {e}")
+            logger.error(f"DuckDuckGo 검색 실패: {type(e).__name__}")
             raise
 
 
@@ -412,6 +412,7 @@ class WebSearchService:
         웹 검색 수행 (Fallback 로직 적용)
 
         가용한 Provider를 순차적으로 시도하여 검색을 수행합니다.
+        빈 결과는 다음 Provider로 넘기고 끝까지 결과가 없으면 첫 빈 응답을 반환합니다.
         모든 Provider가 실패하면 예외를 발생시킵니다.
 
         Args:
@@ -430,6 +431,7 @@ class WebSearchService:
             raise ValueError("검색 쿼리는 필수입니다.")
 
         errors: list[str] = []
+        first_empty: WebSearchResponse | None = None
 
         # 가용한 Provider를 순차적으로 시도
         for provider in self._providers:
@@ -438,16 +440,23 @@ class WebSearchService:
                 continue
 
             try:
-                logger.info(f"{provider.name}으로 검색 시도: {query}")
+                logger.info(f"{provider.name}으로 검색 시도")
                 response = await provider.search(query, max_results)
+                if not response.results:
+                    if first_empty is None:
+                        first_empty = response
+                    continue
                 logger.info(f"{provider.name} 검색 성공: {len(response.results)}개 결과")
                 return response
 
             except Exception as e:
-                error_msg = f"{provider.name} 검색 실패: {e}"
+                error_msg = f"{provider.name} 검색 실패: {type(e).__name__}"
                 logger.warning(error_msg)
                 errors.append(error_msg)
                 continue
+
+        if first_empty is not None:
+            return first_empty
 
         # 모든 Provider가 실패한 경우
         error_details = "\n".join(errors)

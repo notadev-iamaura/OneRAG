@@ -9,12 +9,13 @@ IRelationExtractor 프로토콜을 구현하여 GraphRAGFactory와 호환됩니�
 """
 from __future__ import annotations
 
-import json
+from collections import Counter
 from typing import Any
 
 from app.lib.logger import get_logger
 
 from ..models import Entity, Relation
+from .output_validation import graph_rows, label, relation_properties
 
 logger = get_logger(__name__)
 
@@ -124,7 +125,11 @@ class LLMRelationExtractor:
 
         try:
             # 엔티티 이름 → ID 매핑
-            name_to_id = {e.name: e.id for e in entities}
+            counts = Counter(e.name.strip() for e in entities)
+            name_to_id = {
+                e.name.strip(): e.id for e in entities
+                if e.name.strip() and counts[e.name.strip()] == 1
+            }
 
             # 프롬프트 생성
             entities_text = "\n".join(
@@ -140,7 +145,7 @@ class LLMRelationExtractor:
             response = await self._llm_client.generate(prompt)
 
             # JSON 파싱
-            relations = self._parse_response(response, name_to_id)
+            relations = self._parse_response(response, name_to_id, text)
 
             logger.info(f"관계 {len(relations)}개 추출 완료")
             return relations
@@ -153,46 +158,29 @@ class LLMRelationExtractor:
         self,
         response: str,
         name_to_id: dict[str, str],
+        source_text: str = "",
     ) -> list[Relation]:
-        """
-        LLM 응답 JSON 파싱
-
-        Args:
-            response: LLM 응답 텍스트
-            name_to_id: 엔티티 이름 → ID 매핑
-
-        Returns:
-            파싱된 Relation 리스트
-
-        Raises:
-            json.JSONDecodeError: JSON 파싱 실패
-        """
-        # JSON 부분만 추출
-        response = response.strip()
-        if response.startswith("```"):
-            lines = response.split("\n")
-            response = "\n".join(lines[1:-1])
-
-        # JSON 파싱
-        data = json.loads(response)
-
-        # Relation 객체 변환
+        """원본 엔티티에 연결할 수 있는 관계만 보존한다."""
         relations: list[Relation] = []
-        for item in data:
-            source_name = item.get("source", "")
-            target_name = item.get("target", "")
-
-            # 이름 → ID 변환 (매핑에 없으면 이름 그대로 사용)
-            source_id = name_to_id.get(source_name, source_name)
-            target_id = name_to_id.get(target_name, target_name)
-
-            relation = Relation(
+        for item in graph_rows(response):
+            if len(relations) >= self._config["max_relations"]:
+                break
+            source_id = name_to_id.get(label(item.get("source")))
+            target_id = name_to_id.get(label(item.get("target")))
+            weight = item.get("weight", 0.5)
+            if not source_id or not target_id or isinstance(weight, bool):
+                continue
+            try:
+                strength = float(weight)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if not 0.0 <= strength <= 1.0:
+                continue
+            relations.append(Relation(
                 source_id=source_id,
                 target_id=target_id,
-                type=item.get("type", "related_to"),
-                weight=float(item.get("weight", 0.5)),
-                properties=item.get("properties", {}),
-            )
-            relations.append(relation)
-
+                type=label(item.get("type")) or "related_to",
+                weight=strength,
+                properties=relation_properties(item, source_text),
+            ))
         return relations

@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 from ....lib.evidence_sentences import evidence_terms
+from .korean_numeric_citation import numeric_citation_offset
 
 _BREAK = re.compile(r"(?<=[.!?。！？])\s+|\n+")
 _ANSWER = re.compile(r"\[(\d+\.\d+)\]\s*([^\n]+)")
@@ -69,6 +70,7 @@ async def read_grounded_span(model: Any, question: str, documents: list[dict[str
     offset = answer_offset(question, quote, answer)
     if not answer or offset < 0:
         raise ValueError("Answer is absent from the cited sentence")
+    offset = numeric_citation_offset(question, quote, answer, offset)
     start = quote_start + offset
     return {
         "source_id": doc["id"], "answer": answer, "start": start, "end": start + len(answer),

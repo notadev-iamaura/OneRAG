@@ -9,13 +9,13 @@ IEntityExtractor 프로토콜을 구현하여 GraphRAGFactory와 호환됩니다
 """
 from __future__ import annotations
 
-import json
 import uuid
 from typing import Any
 
 from app.lib.logger import get_logger
 
 from ..models import Entity
+from .output_validation import graph_rows, label, properties
 
 logger = get_logger(__name__)
 
@@ -133,37 +133,18 @@ class LLMEntityExtractor:
             return []
 
     def _parse_response(self, response: str) -> list[Entity]:
-        """
-        LLM 응답 JSON 파싱
-
-        Args:
-            response: LLM 응답 텍스트
-
-        Returns:
-            파싱된 Entity 리스트
-
-        Raises:
-            json.JSONDecodeError: JSON 파싱 실패
-        """
-        # JSON 부분만 추출 (코드 블록 처리)
-        response = response.strip()
-        if response.startswith("```"):
-            # ```json ... ``` 형식 처리
-            lines = response.split("\n")
-            response = "\n".join(lines[1:-1])
-
-        # JSON 파싱
-        data = json.loads(response)
-
-        # Entity 객체 변환
+        """잘못된 항목만 건너뛰고 유효한 엔티티 수를 제한한다."""
         entities: list[Entity] = []
-        for item in data:
-            entity = Entity(
+        for item in graph_rows(response):
+            if len(entities) >= self._config["max_entities"]:
+                break
+            name = label(item.get("name"))
+            if not name:
+                continue
+            entities.append(Entity(
                 id=str(uuid.uuid4()),
-                name=item.get("name", ""),
-                type=item.get("type", "other"),
-                properties=item.get("properties", {}),
-            )
-            entities.append(entity)
-
+                name=name,
+                type=label(item.get("type")) or "other",
+                properties=properties(item),
+            ))
         return entities

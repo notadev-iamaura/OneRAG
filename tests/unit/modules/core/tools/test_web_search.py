@@ -279,7 +279,60 @@ class TestDuckDuckGoProvider:
 # 5. TestWebSearchService
 # ========================================
 class TestWebSearchService:
-    """WebSearchService Fallback 로직 테스트"""
+    """웹 검색 서비스의 순차 재시도와 응답 규칙."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("outcomes,expected", [
+        (["empty", "hit", "hit"], 1),
+        (["empty", "empty", "hit"], 2),
+        (["error", "empty", "hit"], 2),
+        (["empty", "disabled", "hit"], 2),
+        (["empty", "error", "empty"], 0),
+        (["error", "empty", "error"], 1),
+        (["empty", "empty", "empty"], 0),
+    ])
+    async def test_fallback_on_empty_preserves_first_real_empty(self, outcomes, expected):
+        from app.modules.core.tools.web_search import (
+            WebSearchResponse,
+            WebSearchResult,
+            WebSearchService,
+        )
+
+        service = WebSearchService()
+        responses = []
+        providers = []
+        for index, outcome in enumerate(outcomes):
+            provider = MagicMock()
+            provider.is_available.return_value = outcome != "disabled"
+            results = [WebSearchResult("제목", "https://example.org", "본문")] if outcome == "hit" else []
+            response = WebSearchResponse(provider=str(index), results=results, total_results=len(results))
+            responses.append(response)
+            provider.search = AsyncMock(return_value=response)
+            if outcome == "error":
+                provider.search.side_effect = RuntimeError("offline")
+            providers.append(provider)
+
+        service.providers[:] = providers
+        result = await service.search("테스트", max_results=3)
+        assert result is responses[expected]
+        for index, provider in enumerate(providers):
+            if outcomes[index] == "disabled" or "hit" in outcomes[:index]:
+                provider.search.assert_not_awaited()
+            else:
+                provider.search.assert_awaited_once_with("테스트", 3)
+
+
+    @pytest.mark.asyncio
+    async def test_failure_does_not_echo_provider_url_or_query(self, caplog):
+        from app.modules.core.tools.web_search import WebSearchService
+
+        service = WebSearchService()
+        provider = MagicMock()
+        provider.search = AsyncMock(side_effect=RuntimeError("https://example.org/?q=private-input"))
+        service.providers[:] = [provider]
+        with pytest.raises(Exception, match="RuntimeError") as failure:
+            await service.search("private-input")
+        assert "private-input" not in str(failure.value) + caplog.text
 
     def test_provider_initialization_order(self) -> None:
         """Provider 초기화 순서 확인 (Tavily -> Brave -> DDG)"""
