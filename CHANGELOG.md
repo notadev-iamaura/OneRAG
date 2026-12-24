@@ -6,6 +6,22 @@
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-24
+
+### Playground
+- PDF 근거 페이지와 표의 같은 행을 확인하고 원문·질문 없이 비교 요약을 링크로 공유할 수 있습니다.
+- 샘플 재실행, 검색기 비교, 반례 제보 방법을 [Playground 안내](docs/playground.md)에 정리했습니다.
+- 실험용 독해기는 별도 브랜치에서 유지하며 정식 배포 대상에서 제외했습니다.
+
+### 서버
+- 문서 내 같은 금액이 반복될 때 인용 위치를 검증하고 그래프에서 대상을 특정할 수 없는 관계를 제외합니다.
+- 웹 검색 결과가 비어 있으면 설정된 다음 서비스에서 검색을 계속합니다.
+- 업로드 상태 파일을 저장하다 실패해도 직전 기록을 보존합니다. Grok 문서 처리 대기시간에 네트워크 요청 시간도 포함합니다.
+- 관리자 설정의 버전 표기를 앱 버전과 맞췄습니다.
+
+### 의존성
+- 프론트엔드 운영 패키지를 갱신하고 dnspython과 filelock에서 해소된 보안 경고 31건을 [회귀 검사](docs/security/dependency-triage.md) 대상으로 되돌렸습니다.
+
 ## [2.0.0] - 2026-12-17
 
 ### Build. Compare. Verify.
@@ -321,7 +337,8 @@
 - Privacy 감사 로그 PII 노출 수정 (SHA-256 해시 저장, GDPR 준수)
 - Agent 모듈 타임아웃 구현 (무한 대기 방지, 기본 300초)
 
-[Unreleased]: https://github.com/notadev-iamaura/OneRAG/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/notadev-iamaura/OneRAG/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/notadev-iamaura/OneRAG/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/notadev-iamaura/OneRAG/compare/v1.2.1...v2.0.0
 [1.2.1]: https://github.com/notadev-iamaura/OneRAG/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/notadev-iamaura/OneRAG/compare/v1.1.0...v1.2.0

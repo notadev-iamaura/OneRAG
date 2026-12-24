@@ -2,7 +2,7 @@
   "name": "frontend",
   "private": true,
   "description": "OneRAG Playground — Build. Compare. Verify.",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "engines": {
     "node": "20.x"

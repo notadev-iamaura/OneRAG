@@ -1,6 +1,6 @@
 [project]
 name = "onerag"
-version = "2.0.0"
+version = "2.1.0"
 description = "Build. Compare. Verify. Compare RAG pipelines on your documents and inspect citations, abstentions and regressions."
 readme = "README.md"
 requires-python = ">=3.11"
