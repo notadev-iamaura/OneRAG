@@ -27,18 +27,20 @@ RUN uv pip install --system --no-cache \
     "fastapi>=0.104.0,<1" "uvicorn[standard]>=0.24.0,<1" "python-multipart>=0.0.6" \
     "chromadb>=0.5.0" "google-generativeai>=0.6.0,<1" \
     "langchain>=0.1.0" "langchain-text-splitters>=0.0.1" "langchain-core>=0.1.0" \
-    "slowapi>=0.1.9,<1" "pypdf>=5.0.0,<7" "python-docx>=1.1.0,<2" \
+    "slowapi>=0.1.9,<1" "pypdf>=7.2.0,<7.3" "python-docx>=1.1.0,<2" \
     "pydantic-settings>=2.1.0,<3" "python-dotenv>=1.0.0,<2" "python-magic>=0.4.27" \
     "structlog>=23.2.0,<25" "numpy>=1.26.0,<2" \
     "openai>=1.10.0,<2" "anthropic>=0.16.0,<1"
 
-# ─── 필요한 소스만 선택적 복사 (22개 파일) ───
+# ─── 필요한 소스만 선택적 복사 ───
 COPY app/__init__.py app/__init__.py
 COPY app/lib/logger.py app/lib/logger.py
+COPY app/lib/config_validator.py app/lib/langfuse_client.py app/lib/request_cost.py app/lib/retry.py app/lib/
 COPY app/lib/llm_client.py app/lib/llm_client.py
 COPY app/lib/types.py app/lib/types.py
 COPY app/lib/errors/ app/lib/errors/
 COPY app/api/demo/ app/api/demo/
+COPY app/modules/core/embedding/_retry.py app/modules/core/embedding/vector_ops.py app/modules/core/embedding/
 COPY app/modules/core/embedding/gemini_embedder.py app/modules/core/embedding/gemini_embedder.py
 COPY app/modules/core/embedding/interfaces.py app/modules/core/embedding/interfaces.py
 COPY easy_start/sample_data/ easy_start/sample_data/
@@ -67,6 +69,9 @@ ENV PORT=8000 \
     DEMO_MAX_DOCS_PER_SESSION=5 \
     DEMO_DAILY_API_LIMIT=500 \
     DEMO_SAMPLE_LANGUAGE=ko
+
+# 선택 복사에서 필수 모듈이나 예제 데이터가 누락되면 빌드 중에 차단한다.
+RUN python -c "import demo_main, pypdf; assert demo_main.load_sample_documents('ko')"
 
 # 헬스 체크
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

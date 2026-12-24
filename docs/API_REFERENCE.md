@@ -237,7 +237,7 @@ RAG 기반 채팅 요청. 질문에 대해 문서 검색 및 AI 답변을 생성
   "status": "OK",
   "timestamp": "2026-01-09T15:30:00",
   "uptime": 3600.5,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "environment": "production"
 }
 ```
@@ -435,7 +435,7 @@ Docker API healthcheck와 운영 배포 readiness probe는 이 엔드포인트�
     "session": {"timeout": 3600}
   },
   "environment": "production",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "timestamp": "2026-01-09T15:30:00"
 }
 ```

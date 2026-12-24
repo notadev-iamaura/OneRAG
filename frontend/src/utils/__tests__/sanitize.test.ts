@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+// DOMPurify needs browser-compatible DOM traversal for its HTML and text assertions.
 /**
  * sanitize 유틸리티 테스트
  */

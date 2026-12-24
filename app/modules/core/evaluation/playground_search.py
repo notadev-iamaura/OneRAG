@@ -118,6 +118,9 @@ _PARTICLE = re.compile(
     r"(인가요|입니까|입니다|인가|이란|에서|으로|까지|았나요|나요|[을를의은는이가와과에로])$"
 )
 _PARTICLES = {"은", "는", "이", "가", "을", "를", "의", "에", "와", "과", "으로", "로"}
+_QUESTION_WORD = re.compile(
+    r"(?:누가|어느|뭘까(?:요)?|(?:무엇|뭐|누구|언제|어디)(?:야|일까(?:요)?|인가요?|인지|예요|죠|지)?)"
+)
 _EXTREME = {"최고": "maximum", "최대": "maximum", "최소": "minimum", "최저": "minimum"}
 _KEY_VARIANTS = {"판매액": "매출", "매출액": "매출", "실험실": "실험"}
 _COMPOUNDS = re.compile(
@@ -403,18 +406,27 @@ def retrieve(question: str, index: Index, spec: Pipeline) -> list[Row]:
     query = _terms(question, spec.search == "korean")
     ids = {t for t in query if _is_id(t)}
     content = query - ids
-    if not content:
+    words = {t for t in content if _QUESTION_WORD.fullmatch(t)} if spec.search == "korean" else set()
+    subject = content - words
+    if not subject:
         return []
     scoped_metric = bool(query & _SCOPED_METRICS)
     weights = {t: math.log((len(index.corpus) + 1) / (index.counts[t] + 1)) + 1 for t in query}
     rows: list[Row] = []
     for p in index.corpus:
         if not ids.issubset(p.terms | p.context) or not any(
-            word not in _UNIT_TERMS and not _YEAR.fullmatch(word) for word in content & p.terms
+            word not in _UNIT_TERMS and not _YEAR.fullmatch(word) for word in subject & p.terms
         ):
             continue
         missing = query - p.terms - p.context
-        coverage = 1 - len(missing) / len(content)
+        # Ignore interrogatives only for a complete subject or an explicit document scope.
+        # Otherwise a single common word could turn an unrelated passage into an answer.
+        ignore_words = bool(words and (missing <= words or subject & p.context))
+        matched = query - missing
+        if ignore_words:
+            missing -= words
+            matched -= words
+        coverage = 1 - len(missing) / len(subject if ignore_words else content)
         reason = ""
         if p.truncated and p.value_start is not None:
             reason = "truncated_field"
@@ -431,7 +443,7 @@ def retrieve(question: str, index: Index, spec: Pipeline) -> list[Row]:
                 "start": p.start,
                 "text": p.text,
                 "value_start": p.value_start,
-                "score": round(math.fsum(weights[t] for t in query - missing), 4),
+                "score": round(math.fsum(weights[t] for t in matched), 4),
                 "coverage": coverage,
                 "missing": sorted(missing),
                 "context": sorted(p.context & query),

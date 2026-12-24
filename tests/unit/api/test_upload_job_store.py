@@ -1,5 +1,9 @@
 """UploadJobStore(SQLite/JSON/Postgres) 어댑터와 upload.py 통합 테스트."""
 
+import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import pytest
 
 from app.api import upload
@@ -419,3 +423,40 @@ def test_cleanup_upload_jobs_can_be_disabled():
 
     assert removed_count == 0
     assert set(jobs) == {"completed-old"}
+
+
+def test_json_concurrent_writes_use_independent_staging_files(tmp_path, monkeypatch):
+    path = tmp_path / "jobs.json"
+    stores = [JsonUploadJobStore(path) for _ in range(2)]
+    rendezvous = Barrier(2, timeout=5)
+    dump = json.dump
+
+    def interleave(*args, **kwargs):
+        rendezvous.wait()
+        return dump(*args, **kwargs)
+
+    monkeypatch.setattr(json, "dump", interleave)
+    snapshots = [{"a": {"state": "작업 중"}}, {"b": {"state": "completed"}}]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = [pool.submit(store.save_all, jobs) for store, jobs in zip(stores, snapshots, strict=True)]
+        for task in pending:
+            task.result()
+    assert stores[0].load_all() in snapshots
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_json_failure_preserves_previous_snapshot_and_no_partial_file(tmp_path, monkeypatch):
+    path = tmp_path / "jobs.json"
+    store = JsonUploadJobStore(path)
+    baseline = {"one": {"status": "pending"}}
+    store.save_all(baseline)
+
+    def interrupt(data, file, **kwargs):
+        file.write("{")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(json, "dump", interrupt)
+    with pytest.raises(OSError, match="disk full"):
+        store.save_all({"other": {}})
+    assert store.load_all() == baseline
+    assert list(tmp_path.iterdir()) == [path]

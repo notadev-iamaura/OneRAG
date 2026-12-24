@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://demo-frontend-production-3c93.up.railway.app/playground"><strong>Try the Playground</strong></a> ·
-  <a href="https://github.com/notadev-iamaura/OneRAG/releases/tag/v2.0.0">Download v2.0.0</a> ·
+  <a href="https://github.com/notadev-iamaura/OneRAG/releases/tag/v2.1.0">Download v2.1.0</a> ·
   <a href="docs/playground.md#usage">Guide</a>
 </p>
 

@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://demo-frontend-production-3c93.up.railway.app/playground"><strong>설치 없이 Playground 체험</strong></a> ·
-  <a href="https://github.com/notadev-iamaura/OneRAG/releases/tag/v2.0.0">v2.0.0 다운로드</a> ·
+  <a href="https://github.com/notadev-iamaura/OneRAG/releases/tag/v2.1.0">v2.1.0 다운로드</a> ·
   <a href="docs/playground.md">사용 방법</a>
 </p>
 

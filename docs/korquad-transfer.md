@@ -34,6 +34,21 @@
 - Playground는 제품 번호와 수치 조건이 중요한 예시를 기준으로 설정됐다. 후보가 하나도 없는 58건을 다시 확인했다. 첫 후보가 질문 용어 일치 기준에 못 미친 경우가 47건, 제약 조건을 충족하지 못한 경우가 6건, 후보 자체가 없는 경우가 5건이었다. 화면에서 ‘근거 부족’이 보여도 이 평가에서는 빈 검색을 올바른 보류로 인정하지 않는다. [기존 예시 56문항](framework-benchmark.md)과 분리해 해석한다.
 - 직접 검색 비교에서는 같은 질문을 모두 검색기에 전달한다. 위의 채팅 평가와 달리 보안 라우터를 거치지 않는다. 문서 채팅용 검색 순위를 대조한 결과 보안 규칙에서 차단된 2건을 제외한 78건에서 상위 3개가 일치했다.
 
+## 2.1.0 후보 회귀 검사 · 2026년 12월 24일
+
+[기존 측정 시점](https://github.com/notadev-iamaura/OneRAG/tree/fc0dbca8980e84fe85362b528583c33adb808a59)의 80문항을 다시 사용했다. 원래 문단, 질문, 정답, 순서와 채점 기준을 유지했다. 아래는 [후보 버전의 집계](release-readiness/korquad-regression-2.1.json)다. 앞 표는 당시 결과를 보존한 것이다.
+
+| 검색 구성 | 1위 적중 | 상위 3개 적중 | 근거 정답 | 올바른 보류 | 빈 검색 (정답 / 보류) |
+|---|---:|---:|---:|---:|---:|
+| OneRAG Playground | 21/40 | 21/40 | 15/40 | 2/40 | 19 / 37 |
+| OneRAG 문서 채팅 BM25 | 39/40 | 39/40 | 23/40 | 38/40 | 0 / 1 |
+| LangChain Community BM25 | 36/40 | 40/40 | 24/40 | 34/40 | 0 / 3 |
+| LlamaIndex BM25 | 35/40 | 39/40 | 23/40 | 34/40 | 0 / 3 |
+
+- Playground에서 의문사를 모두 검색 조건에서 빼면 추가로 찾은 5건 중 2건이 오답이었다. 나머지 조건을 모두 확인하거나 문서 제목 등으로 범위를 확인할 수 있을 때만 별도로 처리했다. 기존에 후보가 있던 22건의 순위는 같고, 새로 찾은 2건은 정답과 근거가 모두 맞았다. 빈 검색 56건은 계속 실패로 집계했다.
+- [Kiwi 0.23.2 비교](release-readiness/korquad-kiwi-0.23.2.json)에서는 문서 검색 80건 중 12건에서 검색 순서나 후보가 바뀌었다. 1위 적중은 39건에서 40건, 근거 정답은 23건에서 24건으로 늘었지만 올바른 보류가 38건에서 37건으로 줄었다. 2.1.0의 잠금 파일은 Kiwi 0.22.2를 유지하고 신규 설치도 0.23 미만으로 제한했다. 다른 0.23 버전은 평가하지 않았다.
+- 실험용 독해기의 과거 오류도 별도로 확인했다. 이전에 차단됐던 역사 질문 2건과 빈 검색 1건, 보류해야 했던 질문에 답한 1건이 같은 방식으로 실패했다. 운영 정책과 채팅 기본값은 유지했다.
+
 ## 표본 재구성
 
 아래 이름으로 공개 원본을 같은 디렉터리에 둔다. [표본 생성기](../scripts/rag_korquad_panel.py)는 원본 파일의 SHA-256을 검사한다. 파일 이름은 아래 표의 순서대로 지정한다.
@@ -66,6 +81,8 @@ uv run --frozen --extra local-embedding --with mlx==0.31.2 python -m scripts.rag
 ```
 
 ## English
+
+The [2.1 regression](release-readiness/korquad-regression-2.1.json) reuses the original 80 questions. Limiting how question words affect Korean search recovered two grounded answers. The Playground still returned no candidates on 56 questions. All count as failures. With Kiwi 0.23.2, document BM25 gained one grounded answer but lost one correct abstention. The release keeps 0.22.2 in the lockfile. The following paragraphs describe the original evaluation.
 
 We froze 40 pairs of official KorQuAD 2 validation questions from distinct articles and added 40 background paragraphs. For each pair, we indexed the evidence for one question and withheld the other paragraph. The omitted answer does not occur in the normalized index. These are constructed abstention tests. The source dataset has no such labels for these questions.
 

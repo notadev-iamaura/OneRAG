@@ -187,9 +187,8 @@ brew install graphviz  # macOS
 
 #### "ImportError" 발생
 ```bash
-# 프로젝트 루트에서 실행하는지 확인
-pwd
-# /Users/youngouksong/Development/MW_RAGchat
+# 저장소 안에서 프로젝트 루트로 이동
+cd "$(git rev-parse --show-toplevel)"
 
 # Python 경로 확인
 uv run python -c "import sys; print(sys.path)"

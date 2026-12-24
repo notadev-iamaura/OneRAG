@@ -6,6 +6,26 @@
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-24
+
+### Playground
+- 한국어 의문사로 인해 근거를 놓치는 경우를 줄였습니다. [같은 문단을 사용한 회귀 검사](docs/korquad-transfer.md)에서 상위 3개 적중과 근거 정답이 각각 2건 늘었습니다.
+- PDF 근거 페이지와 표의 같은 행을 확인하고 원문·질문 없이 비교 요약을 링크로 공유할 수 있습니다.
+- 샘플 재실행, 검색기 비교, 반례 제보 방법을 [Playground 안내](docs/playground.md)에 정리했습니다.
+- 실험용 독해기는 별도 브랜치에서 유지하며 정식 배포 대상에서 제외했습니다.
+
+### 서버
+- 경량 데모 이미지에 누락된 실행 파일, 내부 모듈과 샘플 데이터를 포함하고 빌드 단계에서 불러올 수 있는지 확인합니다.
+- 문서 내 같은 금액이 반복될 때 인용 위치를 검증하고 그래프에서 대상을 특정할 수 없는 관계를 제외합니다.
+- 웹 검색 결과가 비어 있으면 설정된 다음 서비스에서 검색을 계속합니다.
+- 업로드 상태 파일을 저장하다 실패해도 직전 기록을 보존합니다. Grok 문서 처리 대기시간에 네트워크 요청 시간도 포함합니다.
+- 관리자 설정의 버전 표기를 앱 버전과 맞췄습니다.
+
+### 의존성
+- 서버와 경량 데모에서 pypdf를 7.2.x로 올려 PDF 처리 보안 경고를 해소했습니다. 잠금 버전은 7.2.0입니다.
+- Pillow 13.0.0의 CVE-2026-137940 한 건에만 [한시적 예외](docs/security/dependency-triage.md#temporary-exception-for-pillow-1300)를 적용했습니다. 2027년 1월 23일 00시(UTC)에 만료되며, 그 전에 수정판이 보고되면 다시 차단됩니다.
+- 프론트엔드 운영 패키지를 갱신하고 dnspython과 filelock에서 해소된 보안 경고 31건을 [회귀 검사](docs/security/dependency-triage.md) 대상으로 되돌렸습니다.
+
 ## [2.0.0] - 2026-12-17
 
 ### Build. Compare. Verify.
@@ -321,7 +341,8 @@
 - Privacy 감사 로그 PII 노출 수정 (SHA-256 해시 저장, GDPR 준수)
 - Agent 모듈 타임아웃 구현 (무한 대기 방지, 기본 300초)
 
-[Unreleased]: https://github.com/notadev-iamaura/OneRAG/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/notadev-iamaura/OneRAG/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/notadev-iamaura/OneRAG/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/notadev-iamaura/OneRAG/compare/v1.2.1...v2.0.0
 [1.2.1]: https://github.com/notadev-iamaura/OneRAG/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/notadev-iamaura/OneRAG/compare/v1.1.0...v1.2.0

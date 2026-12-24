@@ -9,6 +9,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 
+@pytest.fixture
+def korean_chat(monkeypatch):
+    """한국어 문구 검사는 실행 환경과 이전 테스트의 언어 설정을 따르지 않는다."""
+    from easy_start.i18n import Translator
+
+    monkeypatch.setattr(Translator, "_instance", Translator("ko"))
+
+
+@pytest.mark.usefixtures("korean_chat")
 class TestBuildUserPrompt:
     """사용자 프롬프트 구성 테스트"""
 
@@ -335,6 +344,7 @@ class TestGenerateAnswer:
         assert result is None
 
 
+@pytest.mark.usefixtures("korean_chat")
 class TestFormatLlmError:
     """LLM 에러 포맷 테스트"""
 

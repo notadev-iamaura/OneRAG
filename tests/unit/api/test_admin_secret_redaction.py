@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from app import __version__
 from app.api import admin
 
 
@@ -36,6 +37,7 @@ async def test_get_config_info_masks_all_top_level_sections(monkeypatch) -> None
 
     result = await admin.get_config_info()
 
+    assert result["version"] == __version__
     assert "sk-openai-raw" not in str(result)
     assert "embed-secret" not in str(result)
     assert result["config"]["generation"]["openai"]["api_key"] == "****-raw"

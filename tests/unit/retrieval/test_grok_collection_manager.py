@@ -1,10 +1,11 @@
 """Mock-based tests for GrokCollectionManager."""
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.lib.errors import ErrorCode
+from app.lib.errors import ErrorCode, RetrievalError
 from app.modules.core.retrieval.grok_collection_manager import (
     DOCUMENT_STATUS_PROCESSED,
     GrokCollectionManager,
@@ -126,3 +127,37 @@ async def test_close_closes_both_clients() -> None:
     management_client.aclose.assert_awaited_once()
     assert manager._api_client is None
     assert manager._management_client is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("slow_request", [True, False])
+async def test_poll_deadline_includes_request_and_sleep(slow_request):
+    manager = GrokCollectionManager(api_key="dummy", management_api_key="dummy")
+
+    async def pending(*args):
+        if slow_request:
+            await asyncio.sleep(5)
+        return {"status": "DOCUMENT_STATUS_PROCESSING"}
+
+    manager.get_document = AsyncMock(side_effect=pending)
+    async with asyncio.timeout(1):
+        with pytest.raises(RetrievalError) as failure:
+            await manager.wait_for_document_processed("collection", "file", 0.02, 10)
+    assert failure.value.error_code == ErrorCode.GROK_003.value
+    manager.get_document.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_poll_is_not_converted_to_timeout():
+    manager = GrokCollectionManager(api_key="dummy", management_api_key="dummy")
+    manager.get_document = AsyncMock(side_effect=asyncio.CancelledError)
+    with pytest.raises(asyncio.CancelledError):
+        await manager.wait_for_document_processed("collection", "file")
+
+
+@pytest.mark.asyncio
+async def test_provider_timeout_is_not_reclassified_as_poll_deadline():
+    manager = GrokCollectionManager(api_key="dummy", management_api_key="dummy")
+    manager.get_document = AsyncMock(side_effect=TimeoutError("provider timeout"))
+    with pytest.raises(TimeoutError, match="provider timeout"):
+        await manager.wait_for_document_processed("collection", "file")

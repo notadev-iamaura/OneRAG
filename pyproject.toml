@@ -1,6 +1,6 @@
 [project]
 name = "onerag"
-version = "2.0.0"
+version = "2.1.0"
 description = "Build. Compare. Verify. Compare RAG pipelines on your documents and inspect citations, abstentions and regressions."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -56,7 +56,7 @@ dependencies = [
     "openai>=1.10.0,<2",
     "cohere==4.37",
     # Document Processing
-    "pypdf>=5.0.0,<7",  # 5.x+: ARC4 deprecation 경고 수정됨
+    "pypdf>=7.2.0,<7.3",  # CVE-2026-150312
     "python-docx==1.1.0",
     "openpyxl==3.1.2",
     "pandas>=2.2.0",
@@ -64,7 +64,7 @@ dependencies = [
     "markdown==3.10.2",
     "Pillow>=10.0.0,<14", # 이미지 처리 (image_chat.py에서 필요)
     # BM25 하이브리드 검색 (한국어 토크나이저 + BM25 인덱스)
-    "kiwipiepy>=0.18.0",
+    "kiwipiepy>=0.18.0,<0.23", # 0.23.2의 보류율 회귀는 docs/korquad-transfer.md 참조
     "rank-bm25>=0.2.2",
     # LangChain Core (최소 필수만 유지)
     "langchain>=0.1.0",
@@ -177,7 +177,7 @@ all-vectordb = [
 ]
 
 # BM25 엔진 (Phase 1: Dense 전용 DB의 하이브리드 검색 지원)
-bm25 = ["kiwipiepy>=0.18.0", "rank-bm25>=0.2.2"]
+bm25 = ["kiwipiepy>=0.18.0,<0.23", "rank-bm25>=0.2.2"]
 
 # PDF 추출 품질 게이트(#12) 전용. PyMuPDF(fitz)는 mojibake 재추출 폴백에만 쓰이며
 # 미설치 시 graceful degradation 하므로 코어 의존성에 추가하지 않는다(opt-in).
@@ -209,9 +209,9 @@ build-backend = "hatchling.build"
 include = [
     "app/**/*.py",
     "app/**/*.yaml",
-    "main.py",
-    "README.md",
-    "LICENSE",
+    "/main.py",
+    "/README.md",
+    "/LICENSE",
 ]
 
 [tool.hatch.metadata]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import tempfile
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -43,10 +44,22 @@ class JsonUploadJobStore:
 
     def save_all(self, jobs: dict[str, dict[str, Any]]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        temp_path = self.path.with_suffix(f"{self.path.suffix}.tmp")
-        with temp_path.open("w", encoding="utf-8") as file:
-            json.dump(jobs, file, ensure_ascii=False, indent=2, default=str)
-        temp_path.replace(self.path)
+        # Each writer owns its staging file. Readers see only a complete snapshot.
+        temp_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self.path.parent,
+                prefix=f".{self.path.name}.", suffix=".tmp", delete=False,
+            ) as file:
+                temp_path = Path(file.name)
+                json.dump(jobs, file, ensure_ascii=False, indent=2, default=str)
+                file.flush()
+                os.fsync(file.fileno())
+            temp_path.replace(self.path)
+            temp_path = None
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
 
 
 class PostgresUploadJobStore:

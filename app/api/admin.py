@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
+from .. import __version__
 from ..lib.admin_ai_settings_store import (
     can_persist_provider_keys,
     canonical_provider,
@@ -277,7 +278,7 @@ async def get_config_info():
         return {
             "config": safe_config,
             "environment": config.get("environment", "unknown"),
-            "version": "2.0.0",
+            "version": __version__,
             "timestamp": datetime.now().isoformat(),
         }
     except Exception as error:
