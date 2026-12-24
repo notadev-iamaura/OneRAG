@@ -1,0 +1,9 @@
+# Keep the demo entry point and samples out of the production build context.
+**
+!demo_main.py
+!app/__init__.py
+!app/api/demo/*.py
+!app/lib/*.py
+!app/lib/errors/*.py
+!app/modules/core/embedding/*.py
+!easy_start/sample_data/sample_data_*.json
