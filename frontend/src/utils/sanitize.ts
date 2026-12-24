@@ -27,7 +27,7 @@ export const sanitizeText = (text: string): string => {
     ALLOWED_TAGS: [],
     RETURN_DOM: true
   });
-  return cleaned.textContent || '';
+  return cleaned?.textContent ?? '';
 };
 
 /**
