@@ -209,9 +209,9 @@ build-backend = "hatchling.build"
 include = [
     "app/**/*.py",
     "app/**/*.yaml",
-    "main.py",
-    "README.md",
-    "LICENSE",
+    "/main.py",
+    "/README.md",
+    "/LICENSE",
 ]
 
 [tool.hatch.metadata]
